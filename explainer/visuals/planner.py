@@ -166,6 +166,39 @@ def _numbers(s: str) -> set[str]:
 
 
 # --------------------------------------------------------------------------------------------
+def resolve_name(gaz, name: str, lonlat=None) -> geo.Place | None:
+    """Resolve the messy place names research produces ("Kolkata (Syama Prasad Mookerjee Port)",
+    "Buxar, Bihar", "Farakka Feeder Canal / Jangipur Barrage", "Rajshahi Division"): exact name;
+    without the parenthesis (a state/province first if the name says so); as a state/province;
+    each part of a composite name (only a nearby city or point if the dossier gave coordinates);
+    else a point at the dossier's coordinates, labelled with the first part of the name."""
+    p = gaz.resolve(name)
+    if p:
+        return p
+    clean = re.sub(r"\s*\([^)]*\)", "", name).strip() or name
+    admin = re.search(r"\s+(district|division|state|province|region|governorate)$", clean, flags=re.I)
+    base = clean[:admin.start()].strip() if admin else clean
+    p = (gaz.admin1(base) or gaz.resolve(base)) if admin else gaz.resolve(clean)
+    if p:
+        return p
+    p = gaz.admin1(base)
+    if p:
+        return p
+    parts = [x for x in re.split(r"\s*(?:/|,|;|\u2013|\u2014| - | and )\s*", base) if x]
+    if len(parts) > 1:
+        for part in parts:
+            hit = gaz.resolve(part) or gaz.admin1(part)
+            if hit is None:
+                continue
+            if not lonlat:
+                return hit
+            if hit.kind in ("city", "point", "port") and geo.great_circle_km(hit.lonlat, tuple(lonlat)) < 75:
+                return hit
+    if lonlat:
+        return geo.Place(parts[0] if parts else base, "point", float(lonlat[0]), float(lonlat[1]))
+    return None
+
+
 class Planner:
     def __init__(self, *, dossier: dict, outline: dict, script: dict, audio: dict, style: str,
                  width: int | None = None, height: int | None = None):
@@ -190,9 +223,7 @@ class Planner:
             return self.places_cache[name]
         hint = self.dossier_places.get(name, {})
         lonlat = hint.get("lonlat") if isinstance(hint.get("lonlat"), (list, tuple)) and len(hint.get("lonlat")) == 2 else None
-        p = self.gaz.resolve(name) or (self.gaz.admin1(name) if hint.get("kind") in ("province", "state", "admin1", "region") else None)
-        if p is None and lonlat:
-            p = geo.Place(name, "point", float(lonlat[0]), float(lonlat[1]))
+        p = resolve_name(self.gaz, name, lonlat)
         if p is None:
             self.warnings.append(f"unknown place: {name}")
         self.places_cache[name] = p

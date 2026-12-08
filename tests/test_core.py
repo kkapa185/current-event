@@ -173,3 +173,15 @@ def test_gazetteer_rivers_and_chokepoints():
     assert river is not None and river.kind == "river" and river.lines
     assert g.resolve("Strait of Hormuz").kind == "sea"
     assert g.resolve("UAE").iso3 == "ARE"
+
+
+@pytest.mark.skipif(not _have_geo(), reason="map data not cached (run `explainer prefetch`)")
+def test_resolve_messy_place_names():
+    from explainer.visuals import geo
+    from explainer.visuals.planner import resolve_name
+    g = geo.gazetteer()
+    assert resolve_name(g, "Kolkata (Syama Prasad Mookerjee Port)").kind == "city"
+    assert resolve_name(g, "West Bengal").kind == "admin1"
+    buxar = resolve_name(g, "Buxar, Bihar", [83.98, 25.57])
+    assert buxar.name == "Buxar" and buxar.kind == "point"
+    assert resolve_name(g, "Murshidabad district") is None

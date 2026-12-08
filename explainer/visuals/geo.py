@@ -184,6 +184,7 @@ class Place:
 # A few chokepoints and features that matter in geopolitics but are points, not NE polygons.
 EXTRA_POINTS = {
     "strait of hormuz": (56.45, 26.57, "sea"),
+    "sundarbans": (89.2, 21.95, "point"),
     "bab-el-mandeb": (43.33, 12.58, "sea"),
     "suez canal": (32.35, 30.6, "point"),
     "panama canal": (-79.68, 9.12, "point"),
@@ -312,14 +313,33 @@ class Gazetteer:
         return hit
 
     def admin1(self, name: str) -> Place | None:
-        """Provinces/states (loaded on first use; the 10m file is large)."""
+        """Provinces/states/divisions. The 50m layer (large countries) is tried first; the 10m
+        layer (every country, ~40 MB) is loaded on first miss and skipped if it is unavailable."""
         k = norm(name)
+        k = re.sub(r"\s+(state|province|division|governorate|oblast|prefecture|region)$", "", k)
+        if not k:
+            return None
         for lname in ("ne_50m_admin_1_states_provinces", "ne_10m_admin_1_states_provinces"):
-            lay = layer(lname)
-            for f in lay.features:
-                if norm(f.name) == k or norm(f.props.get("name_en") or "") == k:
-                    return Place(f.name, "admin1", f.label[0], f.label[1], f.bbox, layer=lname, feature=f)
+            idx = self._admin1_index(lname)
+            if k in idx:
+                f = idx[k]
+                return Place(f.name, "admin1", f.label[0], f.label[1], f.bbox, layer=lname, feature=f)
         return None
+
+    def _admin1_index(self, lname: str) -> dict:
+        cache = self.__dict__.setdefault("_a1", {})
+        if lname not in cache:
+            idx: dict = {}
+            try:
+                for f in layer(lname).features:
+                    for key in (f.name, f.props.get("name_en"), f.props.get("name_alt")):
+                        for alt in str(key or "").split("|"):
+                            if alt and norm(alt) not in idx:
+                                idx[norm(alt)] = f
+            except Exception:  # noqa: BLE001 - provinces are optional
+                pass
+            cache[lname] = idx
+        return cache[lname]
 
 
 @lru_cache(maxsize=1)
