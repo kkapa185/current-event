@@ -14,7 +14,13 @@ For each beat:
    - not_factual: framing/opinion that needs no source.
    Be strict on numbers (value, unit, year), superlatives, causation ("because", "led to"),
    attribution (who said/did what) and time ("now", "currently", "the latest").
-4. note: say exactly what is wrong or missing.
+4. attributed_to: if the narration explicitly attributes the claim to someone ("according to
+   Mongabay", "one analysis finds", "Dhaka says", "the ministry estimates"), name that party;
+   otherwise "". The claim then asserts that this party said it: it is supported when a cited
+   fact shows that party saying it (and the party named must match the fact's source or speaker).
+   Vague attributions to "experts", "analysts" or "critics" are supported only if a fact shows
+   such people saying it.
+5. note: say exactly what is wrong or missing.
 
 === USER ===
 Beats with their cited facts:

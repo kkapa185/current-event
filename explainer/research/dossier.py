@@ -164,8 +164,39 @@ def _date_key(d: str) -> tuple:
     return (y, mo, int(day.group(1)) if day else 0)
 
 
+def derive_facts(d: dict) -> int:
+    """Quotes, stakeholder views and dated events are sourced too, but the writer cites and the
+    fact-checker verifies *facts*. Give each sourced quote/view/event a fact of its own (once),
+    so "Ashok Swain calls it political" is checkable instead of looking invented."""
+    have = {f.get("derived_from") for f in d["facts"] if f.get("derived_from")}
+    n = max([int(m.group(1)) for f in d["facts"] if (m := re.fullmatch(r"F(\d+)", f.get("id", "")))] or [0])
+    added = 0
+
+    def add(key: str, claim: str, kind: str, quote: str, source_ids: list, as_of: str = "") -> None:
+        nonlocal n, added
+        if key in have or not source_ids or not claim.strip():
+            return
+        n += 1
+        added += 1
+        d["facts"].append({"id": f"F{n}", "claim": claim, "kind": kind, "quote": quote,
+                           "source_ids": list(source_ids), "as_of": as_of, "derived_from": key})
+    for q in d.get("quotes", []):
+        add(q.get("id", ""), f'{q.get("who", "Someone")} said: "{q.get("text", "")}"', "attribution",
+            q.get("text", ""), q.get("source_ids", []), q.get("date", ""))
+    for i, v in enumerate(d.get("perspectives", []), 1):
+        add(f"P{i}", f'View of {v.get("actor", "a party")}: {v.get("view", "")}', "opinion",
+            v.get("view", ""), v.get("source_ids", []))
+    for e in d.get("timeline", []):
+        if e.get("id"):
+            add(e["id"], f'{e.get("date", "")}: {e.get("event", "")}', "date", e.get("event", ""),
+                e.get("source_ids", []), e.get("date", ""))
+    return added
+
+
 def annotate(d: dict) -> dict:
-    """Per-fact independent-publisher counts and dossier stats (consumed by the fact-checker)."""
+    """Derived facts, per-fact independent-publisher counts and dossier stats (consumed by the
+    writer and the fact-checker)."""
+    derive_facts(d)
     src = {s["id"]: s for s in d["sources"]}
     for f in d["facts"]:
         doms = {src[i]["domain"] for i in f["source_ids"] if i in src}

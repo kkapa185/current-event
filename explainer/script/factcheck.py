@@ -7,13 +7,16 @@ Round loop (at most FACTCHECK_MAX_ROUNDS):
 2. Numbers (code): every figure in the narration must equal a figure in the facts the beat cites
    (scale words and rounding words understood, tolerance NUMBER_TOLERANCE). Years must appear in
    a cited fact or the timeline.
-3. Corroboration (code + web): numeric, date, superlative and attribution claims need
-   CORROBORATION_MIN_SOURCES independent publishers. Claims short of that are checked again with
-   fresh web searches; confirmations add sources to the dossier, corrections become fixes.
+3. Corroboration (code + web): numeric, date, superlative and attribution claims stated as
+   fact need CORROBORATION_MIN_SOURCES independent publishers. A claim the narration explicitly
+   attributes ("according to Mongabay", "one analysis finds", "Dhaka says") needs only a source
+   that carries it: what is asserted is that the party said it. Claims short of that are checked
+   again with fresh web searches; confirmations add sources, corrections become fixes.
 4. Critic (LLM): whole-script review for misleading framing, missing context, one-sidedness,
    stale "current" claims, speculation stated as fact.
 5. Editor (LLM): rewrites only the failing beats, using only dossier facts; unsupported claims
-   are cut or hedged, never "fixed" with new unsourced facts.
+   are cut or hedged with the publisher the fact actually comes from, never "fixed" with new
+   names, quotes, critics or analysts.
 The script passes when a round finds nothing blocking. The report is saved with the run."""
 
 from __future__ import annotations
@@ -34,9 +37,10 @@ CLAIMS_SCHEMA = {
             "kind": {"type": "string", "enum": ["number", "date", "event", "attribution", "superlative", "causal",
                                                 "context", "opinion", "framing"]},
             "fact_ids": {"type": "array", "items": {"type": "string"}},
+            "attributed_to": {"type": "string"},
             "verdict": {"type": "string", "enum": ["supported", "partial", "unsupported", "contradicted", "not_factual"]},
             "note": {"type": "string"}},
-            "required": ["text", "kind", "fact_ids", "verdict", "note"]}}},
+            "required": ["text", "kind", "fact_ids", "attributed_to", "verdict", "note"]}}},
         "required": ["beat_id", "claims"]}}},
     "required": ["beats"],
 }
@@ -181,6 +185,7 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
     """Check -> edit -> check ... `prior` is the report of an earlier attempt that ended on a
     failed gate: its last round's problems are edited first and its rounds are kept, so a resumed
     run continues instead of starting over. `on_round(script, report)` checkpoints each round."""
+    dossier_mod.annotate(dossier)           # older dossiers: quotes/views/events become facts
     report = {"rounds": list((prior or {}).get("rounds", []))}
     first = len(report["rounds"]) + 1
     if prior and report["rounds"]:
@@ -204,6 +209,12 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
                 if c["kind"] in NEEDS_CORROBORATION and c["verdict"] in ("supported", "partial"):
                     doms = {src[s]["domain"] for fid in c["fact_ids"] if fid in facts
                             for s in facts[fid]["source_ids"] if s in src}
+                    if not doms:
+                        problems.setdefault(b["id"], []).append(
+                            f"UNSUPPORTED: {c['text']} (no cited fact with a source carries it)")
+                        continue
+                    if (c.get("attributed_to") or "").strip():
+                        continue        # attributed: one source that carries it is the evidence
                     if len(doms) < config.CORROBORATION_MIN_SOURCES:
                         thin.append({"claim_id": f"{b['id']}.{j}", "claim": c["text"],
                                      "current_sources": sorted(doms)})
@@ -269,6 +280,11 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
 def _edit(script: dict, problems: dict, dossier: dict) -> dict:
     ids = set(problems)
     facts = {f["id"]: f for f in dossier["facts"]}
+    srcs = {s["id"]: s for s in dossier["sources"]}
+
+    def pubs(f: dict) -> list[str]:
+        return sorted({srcs[s].get("publisher") or srcs[s].get("domain", "") for s in f.get("source_ids", [])
+                       if s in srcs})
     todo = []
     for k, b in enumerate(script["beats"]):
         if b["id"] in ids:
@@ -277,11 +293,12 @@ def _edit(script: dict, problems: dict, dossier: dict) -> dict:
             todo.append({"id": b["id"], "chapter": b["chapter"], "narration": b["narration"],
                          "fact_ids": b["fact_ids"], "visual_intent": b.get("visual_intent", ""),
                          "problems": problems[b["id"]], "neighbours": ctx,
-                         "cited_facts": [{"id": i, "claim": facts[i]["claim"], "quote": facts[i].get("quote", "")}
+                         "cited_facts": [{"id": i, "claim": facts[i]["claim"], "quote": facts[i].get("quote", ""),
+                                          "publishers": pubs(facts[i])}
                                          for i in b["fact_ids"] if i in facts]})
     res = llm.json("editor", SCRIPT_SCHEMA, effort="high", beats=todo,
-                   facts=[{"id": f["id"], "claim": f["claim"], "n_sources": f.get("independent_sources", 1)}
-                          for f in dossier["facts"]])
+                   facts=[{"id": f["id"], "claim": f["claim"], "n_sources": f.get("independent_sources", 1),
+                           "publishers": pubs(f)} for f in dossier["facts"]])
     fixed = {b["id"]: b for b in res.get("beats", [])}
     beats = []
     for b in script["beats"]:

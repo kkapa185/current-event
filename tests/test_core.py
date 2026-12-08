@@ -196,3 +196,18 @@ def test_resolve_messy_place_names():
     buxar = resolve_name(g, "Buxar, Bihar", [83.98, 25.57])
     assert buxar.name == "Buxar" and buxar.kind == "point"
     assert resolve_name(g, "Murshidabad district") is None
+
+
+def test_quotes_views_and_events_become_citable_facts():
+    from explainer.research.dossier import annotate
+    d = {"sources": [{"id": "S1", "domain": "x.org"}], "facts": [{"id": "F1", "claim": "c", "source_ids": ["S1"]}],
+         "quotes": [{"id": "Q1", "who": "A. Analyst", "text": "political, not hydrological", "source_ids": ["S1"]}],
+         "perspectives": [{"actor": "Dhaka", "view": "wants a guarantee", "source_ids": ["S1"]}],
+         "timeline": [{"id": "E1", "date": "1996", "event": "treaty signed", "source_ids": ["S1"]},
+                      {"id": "E2", "date": "1997", "event": "unsourced"}],
+         "datasets": []}
+    annotate(d)
+    claims = [f["claim"] for f in d["facts"]]
+    assert len(claims) == 4 and 'A. Analyst said: "political, not hydrological"' in claims
+    annotate(d)
+    assert len(d["facts"]) == 4                     # idempotent
