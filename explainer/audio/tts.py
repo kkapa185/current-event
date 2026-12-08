@@ -90,12 +90,61 @@ def number_words(raw: str) -> str:
     raw = raw.replace(",", "")
     if "." in raw:
         a, b = raw.split(".", 1)
+        b = b.rstrip("0")                     # "6.40 million" is said "six point four million"
+        if not b:
+            return int_words(int(a or 0))
         return int_words(int(a or 0)) + " point " + " ".join(_ONES[int(c)] for c in b if c.isdigit())
     return int_words(int(raw))
 
 
+_ROMAN = re.compile(r"^(?P<r>X{0,3}(?:IX|IV|V?I{0,3}))(?P<tail>[.,;:!?)']*)$")
+_ROMAN_CARDINAL = {"article", "chapter", "part", "section", "annexure", "annex", "phase", "clause",
+                   "schedule", "title", "war", "act", "round", "stage", "volume", "book", "class", "type"}
+_ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+             "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth",
+             "seventeenth", "eighteenth", "nineteenth", "twentieth"]
+
+
+def roman_value(s: str) -> int:
+    vals = {"I": 1, "V": 5, "X": 10}
+    total = 0
+    for i, c in enumerate(s):
+        v = vals[c]
+        total += -v if i + 1 < len(s) and vals[s[i + 1]] > v else v
+    return total
+
+
+def _special(word: str, prev: str) -> str | None:
+    """Forms the number reader does not cover: ranges, ratios, Roman numerals, numeric compounds."""
+    m = re.fullmatch(r"(?P<lead>[\"'(]*)(?P<a>\d{4})[-\u2013](?P<b>\d{2}|\d{4})(?P<tail>[\"').,;:!?]*)", word)
+    if m:                                           # 1999-2003, 2025-26
+        b = m.group("b")
+        bw = year_words(int(b)) if len(b) == 4 else int_words(int(b))
+        return f"{m.group('lead')}{year_words(int(m.group('a')))} to {bw}{m.group('tail')}"
+    m = re.fullmatch(r"(?P<a>\d+):(?P<b>\d+)(?P<tail>[.,;:!?)]*)", word)
+    if m:                                           # 50:50, 3:1
+        a, b = int(m.group("a")), int(m.group("b"))
+        said = f"{int_words(a)}-{int_words(b)}" if a == b else f"{int_words(a)} to {int_words(b)}"
+        return said + m.group("tail")
+    m = re.fullmatch(r"(?P<lead>[\"'(]*)(?P<n>\d+)-(?P<rest>[A-Za-z][\w-]*)(?P<tail>[\"').,;:!?]*)", word)
+    if m:                                           # 30-year, 10-day
+        return f"{m.group('lead')}{int_words(int(m.group('n')))}-{m.group('rest')}{m.group('tail')}"
+    m = _ROMAN.match(word)
+    if m and len(m.group("r")) >= 1 and word[:1] in "IVX" and prev:
+        pv = prev.lower().strip(".,;:!?'\"")
+        n = roman_value(m.group("r"))
+        if not 0 < n <= 20:
+            return None
+        if pv in _ROMAN_CARDINAL and (len(m.group("r")) > 1 or pv != "act"):
+            return int_words(n) + m.group("tail")
+        if prev[:1].isupper() and pv not in ("i",) and len(m.group("r")) > 1:
+            return "the " + _ORDINALS[n] + m.group("tail")     # Charles III, Louis XIV
+    return None
+
+
 _TOKEN = re.compile(
-    r"^(?P<lead>[\"'(\[]*)(?P<cur>[$€£¥₹])?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<suf>%|s|st|nd|rd|th|k|m|mn|b|bn|t|tn)?"
+    r"^(?P<lead>[\"'(\[]*)(?P<cur>[$€£¥₹])?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?P<suf>%|s|st|nd|rd|th|k|m|mn|b|bn|t|tn)?"
     r"(?P<tail>[\"')\].,;:!?]*)$", re.I)
 
 
@@ -147,7 +196,9 @@ def speakable(words: list[str]) -> list[str]:
     out: list[str] = []
     carry = ""
     for i, w in enumerate(words):
-        sp = speakable_word(w, words[i + 1] if i + 1 < len(words) else "")
+        sp = _special(w, words[i - 1] if i else "")
+        if sp is None:
+            sp = speakable_word(w, words[i + 1] if i + 1 < len(words) else "")
         if "\u0000" in sp:
             sp, carry = sp.split(" \u0000")
         elif carry:

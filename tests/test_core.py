@@ -55,6 +55,15 @@ def test_numbers_become_speech():
     assert out[9] == "third"
 
 
+def test_speech_keeps_pauses_and_reads_special_forms():
+    said = " ".join(speakable("In 2003, flows fell to 75,000, then rose.".split()))
+    assert "three, flows" in said and "thousand, then" in said       # commas survive for pauses
+    said = " ".join(speakable("Article XII sets a 30-year term, split 50:50 in 2025-26 at 6.40 cusecs".split()))
+    assert "Article twelve" in said and "thirty-year" in said and "fifty-fifty" in said
+    assert "twenty twenty-five to twenty-six" in said and "six point four cusecs" in said
+    assert " ".join(speakable("King Charles III and I agree".split())) == "King Charles the third and I agree"
+
+
 def test_split_sentences_keeps_abbreviations():
     s = split_sentences("The U.S. Navy sailed. Iran answered! Why?".split())
     assert [" ".join(x) for x in s] == ["The U.S. Navy sailed.", "Iran answered!", "Why?"]
