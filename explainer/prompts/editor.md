@@ -19,7 +19,8 @@ Rules:
 - UNCORROBORATED means one publisher: attribute it to that publisher or cut it.
 - Keep numbers exactly as in the facts; keep units and years.
 - To cut a beat entirely, return it with an empty narration.
-- Keep the length similar unless cutting is the fix. Prefer the shortest sentence that is true.
+- Stay within each beat's max_words. The video has a fixed length, so make room for an
+  attribution by cutting a lesser detail. Prefer the shortest sentence that is true.
 
 === USER ===
 Beats to fix (with problems, neighbours and cited facts):

@@ -47,12 +47,19 @@ BEAT = {"type": "object", "properties": {
 SCRIPT_SCHEMA = {"type": "object", "properties": {"beats": {"type": "array", "items": BEAT}}, "required": ["beats"]}
 
 
-def compact_dossier(d: dict, max_facts: int = 220) -> dict:
-    """The dossier as the writer sees it: facts with ids, no bulky fields."""
+def compact_dossier(d: dict, max_facts: int = 260) -> dict:
+    """The dossier as the writer and critic see it: facts with ids and the publishers behind
+    them (so "according to Mongabay" can be written and checked), no bulky fields."""
+    src = {s["id"]: s for s in d.get("sources", [])}
+
+    def pubs(f: dict) -> list[str]:
+        return sorted({src[s].get("publisher") or src[s].get("domain", "") for s in f.get("source_ids", [])
+                       if s in src})
     return {
         "summary": d.get("summary", ""),
         "facts": [{"id": f["id"], "claim": f["claim"], "kind": f.get("kind"), "as_of": f.get("as_of", ""),
-                   "n_sources": f.get("independent_sources", 1)} for f in d.get("facts", [])][:max_facts],
+                   "n_sources": f.get("independent_sources", 1), "publishers": pubs(f)}
+                  for f in d.get("facts", [])][:max_facts],
         "actors": d.get("actors", []),
         "places": [{"name": p["name"], "why": p.get("why", "")} for p in d.get("places", [])],
         "timeline": [{"id": e.get("id"), "date": e["date"], "event": e["event"]} for e in d.get("timeline", [])],

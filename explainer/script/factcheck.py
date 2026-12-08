@@ -291,7 +291,9 @@ def _edit(script: dict, problems: dict, dossier: dict) -> dict:
         if b["id"] in ids:
             ctx = [x["narration"] for x in script["beats"][max(0, k - 1):k]] + \
                   [x["narration"] for x in script["beats"][k + 1:k + 2]]
+            n = len(b["narration"].split())
             todo.append({"id": b["id"], "chapter": b["chapter"], "narration": b["narration"],
+                         "max_words": max(int(n * 1.2), n + 8),
                          "fact_ids": b["fact_ids"], "visual_intent": b.get("visual_intent", ""),
                          "problems": problems[b["id"]], "neighbours": ctx,
                          "cited_facts": [{"id": i, "claim": facts[i]["claim"], "quote": facts[i].get("quote", ""),
