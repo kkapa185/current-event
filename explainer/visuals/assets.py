@@ -127,7 +127,7 @@ def prefetch_all() -> None:
     for layer in ("ne_110m_admin_0_countries", "ne_50m_admin_0_countries", "ne_10m_admin_0_countries",
                   "ne_50m_lakes", "ne_50m_rivers_lake_centerlines", "ne_10m_populated_places_simple",
                   "ne_10m_geography_marine_polys", "ne_10m_geography_regions_points",
-                  "ne_10m_ports", "ne_50m_admin_1_states_provinces"):
+                  "ne_10m_ports", "ne_50m_admin_1_states_provinces", "ne_10m_admin_1_states_provinces"):
         natural_earth(layer)
     for role in FONTS:
         font(role)

@@ -133,9 +133,21 @@ def stage_package(run: RunDir) -> None:
     meta = metadata.build(o, tl, run.load("dossier"), run.load("script"))
     run.save("metadata", meta)
     run.file("description.txt").write_text(meta["description"])
+    shown = _most_shown(tl)
     thumbnail.make(run.file("thumbnail.jpg"), place=o.get("thumbnail_place") or run.state["topic"],
-                   words=o.get("thumbnail_text") or o["title"], style=run.state["style"])
+                   words=o.get("thumbnail_text") or o["title"], style=run.state["style"],
+                   extra_places=shown + [run.state["topic"]],
+                   subject=next(iter(shown), None))
     _review_sheet(run, tl)
+
+
+def _most_shown(tl: dict) -> list[str]:
+    """Countries/provinces the video's maps highlight, most screen time first."""
+    secs: dict[str, float] = {}
+    for s in tl.get("shots", []):
+        for h in s.get("highlight", []) if s.get("type") == "map" else []:
+            secs[h["name"]] = secs.get(h["name"], 0.0) + float(s.get("duration", 0))
+    return sorted(secs, key=lambda k: -secs[k])
 
 
 def _review_sheet(run: RunDir, tl: dict) -> None:

@@ -10,7 +10,7 @@ import cairo
 import numpy as np
 
 from explainer.visuals import draw, geo, text, theme as themes
-from explainer.visuals.planner import camera_for, place_points
+from explainer.visuals.planner import camera_for, place_points, resolve_name
 from explainer.visuals.scenes import Ctx
 from explainer.visuals.scenes.base import balance_lines
 from explainer.visuals.scenes.map_scene import MapScene
@@ -19,16 +19,35 @@ from explainer.visuals.text import TextStyle
 W, H = 1280, 720
 
 
+def _hl(p, th) -> dict:
+    h = {"name": p.name, "iso3": p.iso3, "at": -5, "color": list(th["accent"]), "label": False}
+    if p.kind == "admin1":
+        h.update({"layer": "admin1", "layer_name": p.layer})
+    return h
+
+
 def make(out: Path, *, place: str, words: str, style: str = "atlas", highlight_word: str | None = None,
-         extra_places: list[str] | None = None) -> Path:
+         extra_places: list[str] | None = None, subject: str | None = None) -> Path:
+    """`place` is the outline's thumbnail place (often a phrase); `extra_places` are fallbacks and
+    context (e.g. the places the video's maps show most); `subject` is a country to paint red
+    when the place itself is a point."""
     th = themes.get(style if style in ("atlas", "dossier") else "atlas")
     g = geo.gazetteer()
-    p = g.resolve(place) or g.resolve("Strait of Hormuz")
-    pts = place_points(p)
+    p = resolve_name(g, place)
     for e in extra_places or []:
-        q = g.resolve(e)
-        if q:
-            pts += place_points(q)
+        if p is not None:
+            break
+        p = resolve_name(g, e)
+    p = p or g.resolve("World") or g.resolve("Atlantic Ocean")
+    pts = place_points(p)
+    subj = resolve_name(g, subject) if subject else None
+    if subj is not None and subj.kind in ("country", "admin1") and p.kind not in ("country", "admin1"):
+        pts += [p.lonlat, p.lonlat]                       # keep the point the centre of attention
+        o_km = geo.great_circle_km(subj.lonlat, p.lonlat)
+        if o_km > 1500:
+            subj = None
+    else:
+        subj = None
     cam = camera_for(pts, None if p.kind == "country" else "region", W, H)
     # leave room for the text on the left: shift the camera so the subject sits right of centre
     o = geo.Ortho(cam, W, H)
@@ -37,8 +56,10 @@ def make(out: Path, *, place: str, words: str, style: str = "atlas", highlight_w
     shot = {"type": "map", "duration": 1, "camera": {"lon": cam.lon, "lat": cam.lat, "radius": cam.radius},
             "drift": 0.0, "highlight": [], "pin": []}
     if p.kind in ("country", "admin1"):
-        shot["highlight"].append({"name": p.name, "iso3": p.iso3, "at": -5, "color": list(th["accent"]), "label": False})
+        shot["highlight"].append(_hl(p, th))
     else:
+        if subj is not None:
+            shot["highlight"].append(_hl(subj, th))
         shot["pin"].append({"lonlat": list(p.lonlat), "label": "", "icon": "dot", "at": -5})
     ctx = Ctx(theme=th, width=W, height=H, style=style)
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
