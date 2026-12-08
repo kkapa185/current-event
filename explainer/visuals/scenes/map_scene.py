@@ -131,6 +131,7 @@ class MapScene(Scene):
     def draw(self, cr: cairo.Context, t: float) -> None:
         W, H, s = self.ctx.width, self.ctx.height, self.ctx.s
         self._texts = []
+        self._obst = []          # screen boxes of arrows, routes and pins that text must not cover
         cam = self.camera(t)
         o = geo.Ortho(cam, W, H)
         ocean_surf, land_surf, zoom = self._base_surfaces(o, t)
@@ -222,8 +223,9 @@ class MapScene(Scene):
         self._measures(cr, o, t)
         self._arrows(cr, o, t)
         placed: list = []
-        self._pins(cr, o, t, placed)
+        pin_labels = self._pins(cr, o, t)
         self._labels(cr, o, t, active, placed)
+        self._pin_labels(cr, pin_labels, placed)
         self._flush_texts(cr, placed)
         if self.theme.get("hud"):
             self._hud(cr, cam)
@@ -423,6 +425,7 @@ class MapScene(Scene):
                 continue
             col = r.get("color", self.theme["accent2"])
             width = float(r.get("width", 5)) * s
+            self._block_path(draw.trim_polyline(spts, frac), width + 6 * s)
             if r.get("style", "dashed") == "dashed":
                 draw.dashed_line(cr, spts, col, width, frac, dash=(16 * s, 10 * s))
             else:
@@ -453,8 +456,9 @@ class MapScene(Scene):
                 cr.fill()
             if r.get("label") and frac > 0.5:
                 mid = spts[len(spts) // 2]
-                st = self._label_style(30)
-                self._queue(text.sprite(r["label"], st), mid[0], mid[1], ease.out_cubic((frac - 0.5) * 2), 2)
+                sp = text.sprite(r["label"], self._label_style(30))
+                self._queue(sp, mid[0], mid[1], ease.out_cubic((frac - 0.5) * 2), 2,
+                            options=self._along(spts, sp, width + 10 * s))
 
     def _arrows(self, cr, o: geo.Ortho, t: float) -> None:
         s = self.ctx.s
@@ -473,11 +477,13 @@ class MapScene(Scene):
             a1 = np.array(p1[:2]) - v / L * trim
             pts = draw.bezier_points(a0, a1, float(a.get("curve", 0.22)))
             col = a.get("color", (255, 255, 255))
-            draw.fat_arrow(cr, pts, col, float(a.get("width", 13)) * s, frac)
+            width = float(a.get("width", 13)) * s
+            draw.fat_arrow(cr, pts, col, width, frac)
+            self._block_path(draw.trim_polyline(pts, frac), width * 2.2)
             if a.get("label") and frac > 0.6:
-                mid = pts[len(pts) // 2]
-                st = self._label_style(32)
-                self._queue(text.sprite(a["label"], st), mid[0], mid[1], (frac - 0.6) / 0.4, 2)
+                sp = text.sprite(a["label"], self._label_style(32))
+                self._queue(sp, *pts[len(pts) // 2], (frac - 0.6) / 0.4, 2,
+                            options=self._beside(pts, sp, width * 1.1 + 10 * s))
 
     def _rings(self, cr, o: geo.Ortho, t: float) -> None:
         s = self.ctx.s
@@ -539,8 +545,10 @@ class MapScene(Scene):
                 cr.fill()
                 sp.draw(cr, mx, my - 23 * s, anchor="cb", alpha=(a - 0.7) / 0.3)
 
-    def _pins(self, cr, o: geo.Ortho, t: float, placed: list) -> None:
+    def _pins(self, cr, o: geo.Ortho, t: float) -> list:
+        """Draw pin markers (registered as obstacles); return their labels for placement."""
         s = self.ctx.s
+        labels: list = []
         for p in self.shot.get("pin", []):
             a = ease.out_back(ease.progress(t, float(p.get("at", 0.2)), 0.45))
             if a <= 0:
@@ -573,15 +581,25 @@ class MapScene(Scene):
                 self._star(cr, x, y, r * 1.6, col)
             else:
                 draw.marker(cr, x, y, col, r=r, pulse=pulse)
+            rr = r * (1.6 if icon in ("x", "star") else 1.15) + 3 * s
+            self._obst.append((x - rr, y - rr, 2 * rr, 2 * rr))
             if p.get("label"):
                 st = self.style("font_label", 30, "semibold", color=self.mstyle["label_fg"],
                                 shadow=0.9 if self.mstyle.get("label_shadow") else 0.0, shadow_blur=4)
-                sp = text.sprite(p["label"], st)
-                lx, ly = x + 16 * s, y
-                rect = (lx, ly - sp.h / 2, sp.w, sp.h)
+                labels.append((text.sprite(p["label"], st), x, y, rr, min(1.0, a)))
+        return labels
+
+    def _pin_labels(self, cr, labels: list, placed: list) -> None:
+        """Pin names go right of the pin, else left, above or below; never over another label."""
+        gap = 6 * self.ctx.s
+        for sp, x, y, rr, a in labels:
+            for ox, oy, anchor in ((x + rr + gap, y, "lm"), (x - rr - gap, y, "rm"),
+                                   (x, y - rr - gap, "cb"), (x, y + rr + gap, "ct")):
+                rect = self._rect(sp, ox, oy, anchor)
                 if self._free(rect, placed):
                     placed.append(rect)
-                    sp.draw(cr, lx, ly, anchor="lm", alpha=min(1.0, a))
+                    sp.draw(cr, ox, oy, anchor=anchor, alpha=a)
+                    break
 
     @staticmethod
     def _star(cr, x, y, r, col) -> None:
@@ -596,39 +614,89 @@ class MapScene(Scene):
         draw.rgb(cr, col)
         cr.fill()
 
-    def _queue(self, sp, x: float, y: float, alpha: float, priority: int, force: bool = False) -> None:
-        self._texts.append((priority, sp, x, y, alpha, force))
+    def _queue(self, sp, x: float, y: float, alpha: float, priority: int, force: bool = False,
+               options: list | None = None) -> None:
+        self._texts.append((priority, sp, float(x), float(y), alpha, force, options))
+
+    @staticmethod
+    def _rect(sp, x: float, y: float, anchor: str) -> tuple:
+        fx = {"l": 0.0, "c": 0.5, "r": 1.0}[anchor[0]]
+        fy = {"t": 0.0, "m": 0.5, "b": 1.0}[anchor[1]]
+        return (x - fx * sp.w, y - fy * sp.h, sp.w, sp.h)
+
+    def _block_path(self, pts, width: float) -> None:
+        """Register a drawn line as boxes along its length so labels keep off it."""
+        if pts is None or len(pts) < 2:
+            return
+        h = width / 2
+        step = max(1, int(len(pts) / max(2.0, float(np.sum(np.hypot(*np.diff(pts, axis=0).T))) / max(h, 1.0))))
+        for x, y in pts[::step]:
+            self._obst.append((x - h, y - h, 2 * h, 2 * h))
+        x, y = pts[-1]
+        self._obst.append((x - h, y - h, 2 * h, 2 * h))
+
+    @classmethod
+    def _along(cls, pts, sp, dist: float) -> list:
+        """Positions beside a line at its middle, then further towards either end."""
+        out = []
+        for f in (0.5, 0.38, 0.62, 0.26, 0.74):
+            out += cls._beside(pts, sp, dist, at=f)[:2]
+        return out
+
+    @staticmethod
+    def _beside(pts, sp, dist: float, at: float = 0.5) -> list:
+        """Label positions on either side of a line (perpendicular offset) at fraction `at` of it."""
+        i = min(len(pts) - 1, max(0, int(round((len(pts) - 1) * at))))
+        d = pts[min(len(pts) - 1, i + 1)] - pts[max(0, i - 1)]
+        n = np.array([-d[1], d[0]]) / (float(np.hypot(*d)) or 1.0)
+        reach = abs(n[0]) * sp.w / 2 + abs(n[1]) * sp.h / 2 + dist
+        mx, my = pts[i]
+        out = []
+        for sign in (1, -1) if n[1] <= 0 else (-1, 1):       # prefer the side above the line
+            out.append((mx + sign * n[0] * reach, my + sign * n[1] * reach, "cm"))
+        out += [(mx + sign * n[0] * (reach + sp.h), my + sign * n[1] * (reach + sp.h), "cm") for sign in (1, -1)]
+        return out
 
     def _flush_texts(self, cr, placed: list) -> None:
         """Place queued labels around their anchor point, first free spot wins."""
         s = self.ctx.s
-        for priority, sp, x, y, alpha, force in sorted(self._texts, key=lambda it: it[0]):
+        for priority, sp, x, y, alpha, force, options in sorted(self._texts, key=lambda it: it[0]):
             gap = 14 * s
-            options = [(x, y - gap, "cb"), (x, y + gap, "ct"), (x + gap * 1.5, y, "lm"),
-                       (x - gap * 1.5, y, "rm"), (x, y - gap * 4, "cb"), (x, y + gap * 4, "ct")]
+            options = options or [(x, y - gap, "cb"), (x, y + gap, "ct"), (x + gap * 1.5, y, "lm"),
+                                  (x - gap * 1.5, y, "rm")]
+            for k in (2.5, 4.0):                     # then a ring of farther spots
+                options = options + [(x + math.cos(a) * gap * k, y + math.sin(a) * gap * k, "cm")
+                                     for a in np.linspace(-math.pi / 2, 1.5 * math.pi, 8, endpoint=False)]
             chosen = None
             for ox, oy, anchor in options:
-                fx = {"l": 0.0, "c": 0.5, "r": 1.0}[anchor[0]]
-                fy = {"t": 0.0, "m": 0.5, "b": 1.0}[anchor[1]]
-                rect = (ox - fx * sp.w, oy - fy * sp.h, sp.w, sp.h)
+                rect = self._rect(sp, ox, oy, anchor)
                 if self._free(rect, placed):
                     chosen = (ox, oy, anchor, rect)
                     break
             if chosen is None and force:
                 ox, oy, anchor = options[0]
-                chosen = (ox, oy, anchor, (ox - sp.w / 2, oy - sp.h, sp.w, sp.h))
+                chosen = (ox, oy, anchor, self._rect(sp, ox, oy, anchor))
             if chosen is None:
                 continue
             placed.append(chosen[3])
             sp.draw(cr, chosen[0], chosen[1], anchor=chosen[2], alpha=alpha)
 
-    @staticmethod
-    def _free(rect, placed) -> bool:
+    def _free(self, rect, placed) -> bool:
+        """True if `rect` stays clear of other labels (with a small margin), of drawn arrows, routes
+        and pins, and of the frame edge."""
         x, y, w, h = rect
+        m = 5 * self.ctx.s
+        if x < m or y < m or x + w > self.ctx.width - m or y + h > self.ctx.height - m:
+            return False
         for px, py, pw, ph in placed:
-            ox = max(0, min(x + w, px + pw) - max(x, px))
-            oy = max(0, min(y + h, py + ph) - max(y, py))
-            if ox * oy > 0.15 * w * h:
+            ox = min(x + w + m, px + pw) - max(x - m, px)
+            oy = min(y + h + m, py + ph) - max(y - m, py)
+            if ox > 0 and oy > 0:
+                return False
+        inset = 2 * self.ctx.s
+        for px, py, pw, ph in getattr(self, "_obst", ()):
+            if (min(x + w - inset, px + pw) > max(x + inset, px)
+                    and min(y + h - inset, py + ph) > max(y + inset, py)):
                 return False
         return True
 
@@ -665,10 +733,16 @@ class MapScene(Scene):
             if kind != "country":
                 self._queue(sp, x, y + sp.h / 2 + 14 * s, a, 4)
                 continue
-            rect = (x - sp.w / 2, y - sp.h / 2, sp.w, sp.h)
-            if self._free(rect, placed):
-                placed.append(rect)
-                sp.draw(cr, x, y, anchor="cm", alpha=a, scale=0.94 + 0.06 * a)
+            edge = 8 * s
+            cx = min(max(x, edge + sp.w / 2), self.ctx.width - edge - sp.w / 2)
+            if abs(cx - x) < sp.w * 0.6:              # nudge labels of countries cut by the frame
+                x = cx
+            for dy in (0.0, 0.9, -0.9, 1.8):
+                rect = (x - sp.w / 2, y + dy * sp.h - sp.h / 2, sp.w, sp.h)
+                if self._free(rect, placed):
+                    placed.append(rect)
+                    sp.draw(cr, x, y + dy * sp.h, anchor="cm", alpha=a, scale=0.94 + 0.06 * a)
+                    break
 
     def _hud(self, cr, cam: geo.Camera) -> None:
         s, W = self.ctx.s, self.ctx.width
