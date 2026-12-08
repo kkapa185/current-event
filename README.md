@@ -78,6 +78,11 @@ Nothing asks for input. Two gates stop a bad video instead:
   blocking issues stop the run.
 - **Audit gate.** Checks duration, loudness, black frames, metadata and the fact-check result.
 
+Fact-checking saves its progress after every round. `explainer resume <run>` on a run stopped
+by the fact-check gate continues from the edited script and the problems found last, and
+`daily` gives such a run one more attempt on its own. `--from factcheck` starts over from the
+draft.
+
 If the Claude subscription's usage window runs out mid-run, the CLI provider waits for the reset
 and continues. Uploading is off by default. With `PUBLISH_ENABLED=1` (after
 `explainer youtube-auth`), videos are uploaded private or scheduled and flagged as synthetic

@@ -68,7 +68,8 @@ NEEDS_CORROBORATION = {"number", "date", "superlative", "attribution"}
 
 _SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12, "k": 1e3, "m": 1e6, "bn": 1e9,
           "b": 1e9, "tn": 1e12, "t": 1e12, "mn": 1e6}
-NUM = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:\s*(%|percent\b|thousand\b|million\b|billion\b|trillion\b)"
+NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+                 r"(?:\s*(%|percent\b|thousand\b|million\b|billion\b|trillion\b)"
                  r"|(bn|mn|tn|k|m|b|t)\b)?", re.I)
 
 
@@ -175,10 +176,20 @@ def _corroborate(claims: list[dict], dossier: dict, topic: str) -> dict:
     return out
 
 
-def run(script: dict, dossier: dict, topic: str, run_dir=None) -> tuple[dict, dict]:
-    report = {"rounds": []}
+def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | None = None,
+        on_round=None) -> tuple[dict, dict]:
+    """Check -> edit -> check ... `prior` is the report of an earlier attempt that ended on a
+    failed gate: its last round's problems are edited first and its rounds are kept, so a resumed
+    run continues instead of starting over. `on_round(script, report)` checkpoints each round."""
+    report = {"rounds": list((prior or {}).get("rounds", []))}
+    first = len(report["rounds"]) + 1
+    if prior and report["rounds"]:
+        pending = report["rounds"][-1].get("problems") or {}
+        if pending:
+            log(f"factcheck: continuing attempt; editing {len(pending)} beats flagged last time")
+            script = _edit(script, pending, dossier)
     src = {s["id"]: s for s in dossier["sources"]}
-    for rnd in range(1, config.FACTCHECK_MAX_ROUNDS + 1):
+    for rnd in range(first, first + config.FACTCHECK_MAX_ROUNDS):
         log(f"factcheck: round {rnd}")
         problems: dict[str, list[str]] = {}
         claims = _claims(script, dossier)
@@ -244,7 +255,9 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None) -> tuple[dict, di
         report["rounds"].append({"round": rnd, "claims": claims, "problems": problems, "critic": crit,
                                  "blocking_beats": sorted(blocking)})
         log(f"factcheck: round {rnd}: {len(problems)} beats with issues, {len(blocking)} blocking")
-        if not problems or (not blocking and rnd > 1) or rnd == config.FACTCHECK_MAX_ROUNDS:
+        if on_round:
+            on_round(script, report)
+        if not problems or (not blocking and rnd > 1) or rnd == first + config.FACTCHECK_MAX_ROUNDS - 1:
             # the last round only checks: an unchecked edit must never reach production
             report["passed"] = not blocking
             break

@@ -50,10 +50,23 @@ def stage_script(run: RunDir) -> None:
 
 
 def stage_factcheck(run: RunDir) -> None:
+    """Fact-check the draft. After a failed gate, running the stage again (plain `resume`, or
+    `daily` once) continues from the edited script and the last round's problems; `resume
+    --from factcheck` starts over from script_draft.json."""
     from explainer.script import factcheck
     d = run.load("dossier")
-    script, report = factcheck.run(run.load("script_draft"), d, run.state["topic"])
-    run.save("dossier", d)          # corroboration may have added sources
+    entry = run.state["stages"].get("factcheck", {})
+    prior = run.load("factcheck_report", None) if entry.get("gate") else None
+    start = run.load("script") if prior and run.file("script.json").exists() else run.load("script_draft")
+    run.state["factcheck_attempts"] = int(run.state.get("factcheck_attempts", 0)) + 1 if prior else 1
+
+    def checkpoint(script: dict, report: dict) -> None:
+        run.save("dossier", d)      # corroboration may have added sources
+        run.save("script", script)
+        run.save("factcheck_report", {**report, "passed": False, "in_progress": True})
+
+    script, report = factcheck.run(start, d, run.state["topic"], prior=prior, on_round=checkpoint)
+    run.save("dossier", d)
     run.save("script", script)
     run.save("factcheck_report", report)
     if not report["passed"] and not run.state.get("force"):
@@ -255,7 +268,8 @@ def auto(**flags) -> RunDir:
 
 def daily(**flags) -> RunDir:
     """Cron entry point: finish today's interrupted run if there is one, else start a new one.
-    Runs stopped by a quality gate are left for a human; tomorrow starts fresh."""
+    A run stopped by the fact-check gate gets one more fact-check attempt (continuing from its
+    edits); after that, and for the audit gate, it is left for a human."""
     today = dt.date.today().isoformat()
     runs = sorted(p for p in config.RUNS_DIR.glob(f"{today}_*") if (p / "state.json").exists())
     for p in reversed(runs):
@@ -264,7 +278,8 @@ def daily(**flags) -> RunDir:
         if run.done("audit"):
             log(f"daily: {p.name} already finished today")
             return run
-        if any(v.get("gate") for v in stages.values()):
+        gated = [k for k, v in stages.items() if v.get("gate") and v.get("status") == "failed"]
+        if gated and not (gated == ["factcheck"] and int(run.state.get("factcheck_attempts", 1)) < 2):
             continue
         log(f"daily: resuming {p.name}")
         return run_stages(run)

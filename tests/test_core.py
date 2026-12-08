@@ -75,6 +75,8 @@ def test_numbers_in_understands_scale_and_percent():
     assert (20.9e6, "num") in [(v, k) for v, k, _ in vals]
     assert (20.0, "pct") in [(v, k) for v, k, _ in vals]
     assert (2023.0, "year") in [(v, k) for v, k, _ in vals]
+    vals = numbers_in("from 1999 to 2003, and 75,000, then 1,500.")
+    assert [(v, k) for v, k, _ in vals] == [(1999.0, "year"), (2003.0, "year"), (75000.0, "num"), (1500.0, "num")]
 
 
 def test_match_tolerance_and_scale():

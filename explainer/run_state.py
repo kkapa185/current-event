@@ -80,6 +80,9 @@ class RunDir:
 
     def mark(self, stage: str, status: str, **info: Any) -> None:
         entry = self.state["stages"].setdefault(stage, {})
+        if status == "done":                     # a stage that passes is no longer gate-failed
+            entry.pop("error", None)
+            entry.pop("gate", None)
         entry.update({"status": status, "at": now_iso(), **info})
         self._write_state()
 
