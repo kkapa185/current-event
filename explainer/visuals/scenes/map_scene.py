@@ -161,6 +161,7 @@ class MapScene(Scene):
         cr.restore()
 
         self._lakes(cr, o)
+        self._base_rivers(cr, o)
         if self.mstyle.get("graticule"):
             self._graticule(cr, o)
 
@@ -216,6 +217,7 @@ class MapScene(Scene):
             cr.restore()
 
         self._rings(cr, o, t)
+        self._rivers(cr, o, t)
         self._routes(cr, o, t)
         self._measures(cr, o, t)
         self._arrows(cr, o, t)
@@ -299,6 +301,71 @@ class MapScene(Scene):
         ramp = self.mstyle["ocean_ramp"]
         draw.rgb(cr, ramp[-2][1] if len(ramp) > 1 else ramp[0][1])
         cr.fill()
+
+    def _base_rivers(self, cr, o: geo.Ortho) -> None:
+        """Major rivers, thin and in water colour, at regional zooms (as RealLifeLore draws them)."""
+        if o.R < 1400:
+            return
+        lay = geo.layer("ne_50m_rivers_lake_centerlines")
+        x, y, z = o.project_xyz(lay.xyz)
+        W, H = self.ctx.width, self.ctx.height
+        cr.new_path()
+        for f in lay.features:
+            rank = f.props.get("scalerank", 5) or 5
+            if o.R < 3000 and rank > 6:
+                continue
+            for s0, e0 in f.rings:
+                zs = z[s0:e0]
+                if not (zs > 0).any():
+                    continue
+                xs, ys = x[s0:e0], y[s0:e0]
+                if xs.max() < 0 or xs.min() > W or ys.max() < 0 or ys.min() > H:
+                    continue
+                self._poly_visible(cr, xs, ys, zs)
+        ramp = self.mstyle["ocean_ramp"]
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_width(max(1.0, 1.6 * self.ctx.s * min(2.0, o.R / 3000)))
+        draw.rgb(cr, ramp[-2][1] if len(ramp) > 1 else ramp[0][1], 0.9)
+        cr.stroke()
+
+    def _rivers(self, cr, o: geo.Ortho, t: float) -> None:
+        """Rivers named in the shot: drawn bright and progressively from source to mouth."""
+        s = self.ctx.s
+        gaz = geo.gazetteer()
+        for r in self.shot.get("river", []) or []:
+            p = gaz.resolve(r.get("name", ""))
+            if not p or not p.lines:
+                continue
+            frac = ease.in_out_cubic(ease.progress(t, float(r.get("at", 0.3)), float(r.get("dur", 1.6))))
+            if frac <= 0:
+                continue
+            col = r.get("color") or (70, 170, 255)
+            longest = None
+            for line in p.lines:
+                xx, yy, zz = o.project(line[:, 0], line[:, 1])
+                pts = np.stack([xx, yy], axis=1)[zz > 0]
+                if len(pts) < 2:
+                    continue
+                part = draw.trim_polyline(pts, frac)
+                if len(part) < 2:
+                    continue
+                cr.set_line_cap(cairo.LINE_CAP_ROUND)
+                cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                cr.set_line_width(9 * s)
+                draw.rgb(cr, (0, 0, 0), 0.25)
+                draw.path_polyline(cr, part)
+                cr.stroke()
+                cr.set_line_width(4.5 * s)
+                draw.rgb(cr, col)
+                draw.path_polyline(cr, part)
+                cr.stroke()
+                if longest is None or len(pts) > len(longest):
+                    longest = pts
+            if r.get("label", True) and longest is not None and frac > 0.6:
+                mx, my = longest[len(longest) // 2]
+                sp = text.sprite(str(r.get("label_text") or p.name), self._label_style(26))
+                self._queue(sp, mx, my - 18 * s, min(1.0, (frac - 0.6) / 0.3), priority=2)
 
     def _graticule(self, cr, o: geo.Ortho) -> None:
         step = 10 if o.R < 3000 else 5 if o.R < 9000 else 1

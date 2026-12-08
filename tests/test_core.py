@@ -163,3 +163,13 @@ def test_planner_rules_only_builds_contiguous_timeline():
     assert maps and "camera_from" in maps[0]            # first map dives in from the globe
     assert any(s["type"] == "chapter" for s in shots)
     assert all(s["duration"] > 0 for s in shots)
+
+
+@pytest.mark.skipif(not _have_geo(), reason="map data not cached (run `explainer prefetch`)")
+def test_gazetteer_rivers_and_chokepoints():
+    from explainer.visuals import geo
+    g = geo.gazetteer()
+    river = g.resolve("Padma")
+    assert river is not None and river.kind == "river" and river.lines
+    assert g.resolve("Strait of Hormuz").kind == "sea"
+    assert g.resolve("UAE").iso3 == "ARE"

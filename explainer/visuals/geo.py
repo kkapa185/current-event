@@ -145,6 +145,13 @@ ALIASES = {
     "hormuz": "strait of hormuz", "the gulf": "persian gulf", "arabian gulf": "persian gulf",
     "bab el-mandeb": "bab-el-mandeb", "bab al-mandab": "bab-el-mandeb", "bab el mandeb": "bab-el-mandeb",
     "suez": "suez canal", "malacca strait": "strait of malacca", "taiwan strait": "taiwan strait",
+    "ganga": "ganges", "padma": "ganges", "ganges river": "ganges", "river ganges": "ganges",
+    "gerd": "grand ethiopian renaissance dam", "nile river": "nile", "river nile": "nile",
+    "brahmaputra river": "brahmaputra", "jamuna": "brahmaputra", "indus river": "indus",
+    "mekong river": "mekong", "yangtze river": "chang jiang", "yangtze": "chang jiang",
+    "euphrates river": "euphrates", "tigris river": "tigris", "danube river": "danube",
+    "dnieper river": "dnieper", "dnipro": "dnieper", "amazon river": "amazon", "colorado river": "colorado",
+    "mississippi river": "mississippi",
 }
 
 
@@ -167,6 +174,7 @@ class Place:
     layer: str | None = None
     feature: Feature | None = field(default=None, repr=False)
     population: float | None = None
+    lines: list | None = field(default=None, repr=False)   # rivers: [(n, 2) lon/lat arrays]
 
     @property
     def lonlat(self) -> tuple[float, float]:
@@ -208,6 +216,13 @@ EXTRA_POINTS = {
     "bandar abbas": (56.27, 27.18, "city"),
     "diego garcia": (72.42, -7.32, "point"),
     "greenland": (-41.0, 74.0, "region"),
+    "farakka barrage": (87.92, 24.80, "point"),
+    "hardinge bridge": (89.03, 24.07, "point"),
+    "three gorges dam": (111.0, 30.82, "point"),
+    "grand ethiopian renaissance dam": (35.09, 11.21, "point"),
+    "aswan high dam": (32.88, 23.97, "point"),
+    "kakhovka dam": (33.37, 46.78, "point"),
+    "zaporizhzhia nuclear power plant": (34.59, 47.51, "point"),
 }
 
 
@@ -233,6 +248,7 @@ class Gazetteer:
                         "NAME_CIAWF", "GEOUNIT", "SUBUNIT", "ISO_A3", "ADM0_A3"):
                 if p.get(key):
                     self._add(str(p[key]), place, overwrite=key in ("NAME", "ADMIN"))
+        self._rivers()
         for name, (lon, lat, kind) in EXTRA_POINTS.items():
             self._add(name, Place(name.title(), kind, lon, lat, None), overwrite=True)
         for f in layer("ne_10m_geography_marine_polys").features:
@@ -257,6 +273,26 @@ class Gazetteer:
                 self._add(p["nameascii"], place)
             if p.get("adm0name"):
                 self._add(f"{f.name}, {p['adm0name']}", place)
+
+    def _rivers(self) -> None:
+        """Rivers by name (all segments of a name together); not overwriting countries."""
+        try:
+            lay = layer("ne_50m_rivers_lake_centerlines")
+        except Exception:  # noqa: BLE001 - rivers are optional
+            return
+        groups: dict[str, list[np.ndarray]] = {}
+        for f in lay.features:
+            if f.name:
+                groups.setdefault(f.name, []).extend(lay.coords[s:e] for s, e in f.rings)
+        for name, lines in groups.items():
+            allpts = np.concatenate(lines)
+            longest = max(lines, key=len)
+            mid = longest[len(longest) // 2]
+            bbox = (float(allpts[:, 0].min()), float(allpts[:, 1].min()),
+                    float(allpts[:, 0].max()), float(allpts[:, 1].max()))
+            place = Place(name, "river", float(mid[0]), float(mid[1]), bbox, layer="rivers", lines=lines)
+            self._add(name, place)
+            self._add(f"{name} river", place)
 
     def resolve(self, name: str, lonlat: list | tuple | None = None) -> Place | None:
         """Find a place by name. `lonlat` (from the planner) is used when the name is unknown."""

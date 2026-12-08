@@ -15,8 +15,9 @@ How the reference channels pace visuals, and the rules you follow:
    the first shot of a beat should cue on the beat's first words.
 3. Geography is shown on maps. Whenever the narration names places, directions, distances,
    routes, borders, ranges or movements, use a map: focus on the places that should fill the
-   frame (zoom: world/continent/region/country/city), highlight countries (subject in accent red,
-   others in palette colours p1, p2 ...), arrows for pressure/movement/attacks, dashed routes with
+   frame (zoom: world/continent/region/country/city), highlight countries or provinces (subject in
+   accent red, others in palette colours p1, p2 ...) and rivers (drawn bright blue from source to
+   mouth), arrows for pressure/movement/attacks, dashed routes with
    a ship/plane mover for trade and supply lines, rings for ranges/radii, pins for cities, ports,
    bases, labels for seas and regions. Keep consecutive map shots in the same area unless the story
    moves; the camera flies between them automatically.

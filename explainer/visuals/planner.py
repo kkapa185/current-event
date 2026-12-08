@@ -54,7 +54,8 @@ SHOT_SCHEMA = {
         "focus": _PLACE_LIST,
         "zoom": {"type": "string", "enum": ["world", "continent", "region", "country", "city"]},
         "highlight": {"type": "array", "items": {"type": "object", "properties": {
-            "place": {"type": "string"}, "cue": _CUE, "color": {"type": "string"}, "label": {"type": "boolean"}},
+            "place": {"type": "string", "description": "a country, province or river"}, "cue": _CUE,
+            "color": {"type": "string"}, "label": {"type": "boolean"}},
             "required": ["place", "cue"]}},
         "route": {"type": "array", "items": {"type": "object", "properties": {
             "waypoints": _PLACE_LIST, "cue": _CUE, "style": {"type": "string", "enum": ["solid", "dashed"]},
@@ -125,7 +126,7 @@ def find_cue(words: list[list], cue: str | None, start_idx: int = 0) -> int | No
 
 def place_points(p: geo.Place) -> list[tuple[float, float]]:
     """Points that should be in frame to show place p."""
-    if p.bbox and p.kind in ("country", "admin1", "sea", "region"):
+    if p.bbox and p.kind in ("country", "admin1", "sea", "region", "river"):
         x0, y0, x1, y1 = p.bbox
         if x1 - x0 < 150:
             return [(x0, y0), (x1, y1), (x0, y1), (x1, y0)]
@@ -395,7 +396,7 @@ class Planner:
             return round(max(0.15, words[wi][1] - t_shot - 0.1), 3)
 
         dflt = 0.4
-        for key in ("highlight", "route", "arrow", "ring", "pin", "label", "measure") if shot["type"] == "map" else ():
+        for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label", "measure") if shot["type"] == "map" else ():
             for j, el in enumerate(shot.get(key, []) or []):
                 el["at"] = at_for(el, dflt + 0.35 * j)
         cap = shot.get("caption")
@@ -594,6 +595,12 @@ class Planner:
         hl = []
         for j, h in enumerate(self._els(s, "highlight", "place")):
             p = self.place(h.get("place"))
+            if p and p.kind == "river":
+                out.setdefault("river", []).append({"name": p.name, "label": bool(h.get("label", True)),
+                                                    **({"color": color(h.get("color"))} if h.get("color") else {}),
+                                                    **cue_wi(h)})
+                pts += place_points(p)
+                continue
             if not p or p.kind not in ("country", "admin1"):
                 continue
             entry = {"name": p.name, "iso3": p.iso3, "color": color(h.get("color"), "accent" if j == 0 else f"p{j}"),
@@ -697,7 +704,7 @@ class Planner:
                     s.pop("transition", None)
                 # push elements after the flight
                 fly = float(s.get("fly", 0))
-                for key in ("highlight", "route", "arrow", "ring", "pin", "label"):
+                for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label"):
                     for el in s.get(key, []) or []:
                         el["at"] = max(float(el.get("at", 0.4)), fly * 0.85 if key != "highlight" else fly * 0.6)
                 if s.get("caption"):
@@ -709,8 +716,6 @@ class Planner:
                     prev_cam = end_camera(pieces[-1])
                 out.extend(pieces)
                 continue
-            if s["type"] not in ("chapter", "title") and s.get("duration", 0) > config.MAX_SHOT_SECONDS * 1.6:
-                s["slow_zoom"] = True
             out.append(s)
         # sanity: contiguous, non-overlapping, covering the whole video
         for a, b in zip(out, out[1:]):
@@ -735,7 +740,7 @@ class Planner:
             nxt = {kk: vv for kk, vv in s.items() if kk not in ("camera_from", "fly", "transition")}
             t_off = part * k
             # elements already on screen stay (fully drawn); later ones keep their cue time
-            for key in ("highlight", "route", "arrow", "ring", "pin", "label"):
+            for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label"):
                 els = []
                 for el in s.get(key, []) or []:
                     e2 = dict(el)
@@ -792,7 +797,7 @@ class Planner:
                 if not cand or not cand[0].isupper():
                     continue
                 p = self.gaz.resolve(cand)
-                if p and p.kind in ("country", "sea", "city", "point", "region", "admin1"):
+                if p and p.kind in ("country", "sea", "city", "point", "region", "admin1", "river"):
                     hit = (cand, p, n)
                     break
             if hit:
@@ -803,7 +808,8 @@ class Planner:
         shots = []
         if names:
             raw = {"type": "map", "cue": words[0][0],
-                   "highlight": [{"place": nm, "cue": words[i][0]} for i, nm, p in names if p.kind == "country"][:4],
+                   "highlight": [{"place": nm, "cue": words[i][0]} for i, nm, p in names
+                                 if p.kind in ("country", "river")][:4],
                    "pin": [{"place": nm, "cue": words[i][0]} for i, nm, p in names if p.kind in ("city", "point")][:3],
                    "labels": [{"place": nm, "cue": words[i][0]} for i, nm, p in names if p.kind == "sea"][:2]}
             m = self._resolve_map(raw, words)

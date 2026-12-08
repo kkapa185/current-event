@@ -8,6 +8,7 @@ renderer reads only from the theme, so a new look is a new dict.
 * flat    - PolyMatter: no terrain, flat bold colours, chunky black label boxes, saturated blue.
 * paper   - Vox: cream paper with grain, muted map, highlighter-yellow emphasis, serif quotes.
 
+Palettes never put a water-like blue early: secondary map highlights must not read as sea.
 `emph` colours emphasised words drawn directly on the background; `highlighter` is the marker
 swept behind dark text (quotes, headlines).
 """
@@ -31,7 +32,7 @@ THEMES: dict[str, dict] = {
         "bg": (14, 22, 34), "bg2": (24, 38, 58), "fg": (255, 255, 255), "muted": (170, 184, 200),
         "accent": (226, 54, 54), "accent2": (255, 204, 0), "positive": (46, 204, 113),
         "emph": (255, 204, 0), "highlighter": (255, 204, 0),
-        "palette": [(226, 54, 54), (46, 134, 255), (255, 204, 0), (46, 204, 113), (155, 89, 182), (255, 140, 0)],
+        "palette": [(226, 54, 54), (255, 176, 0), (46, 190, 110), (155, 89, 182), (255, 120, 40), (46, 134, 255)],
         "box": (12, 12, 14), "box_fg": (255, 255, 255),
         "font_display": "display", "font_body": "sans", "font_label": "condensed", "font_quote": "sans",
         "caption_case": "upper", "grain": 0.035, "vignette": 0.35, "hud": False, "paper": False,
@@ -49,7 +50,7 @@ THEMES: dict[str, dict] = {
         "bg": (12, 14, 18), "bg2": (24, 27, 33), "fg": (236, 236, 232), "muted": (150, 152, 156),
         "accent": (214, 40, 40), "accent2": (240, 180, 40), "positive": (90, 180, 120),
         "emph": (226, 52, 52), "highlighter": (240, 180, 40),
-        "palette": [(214, 40, 40), (90, 150, 220), (240, 180, 40), (90, 180, 120), (180, 120, 200), (230, 120, 60)],
+        "palette": [(214, 40, 40), (240, 170, 40), (90, 180, 120), (180, 120, 200), (230, 120, 60), (90, 150, 220)],
         "box": (214, 40, 40), "box_fg": (255, 255, 255),
         "font_display": "condensed", "font_body": "sans", "font_label": "condensed", "font_quote": "sans",
         "caption_case": "upper", "grain": 0.05, "vignette": 0.5, "hud": True, "paper": False,
@@ -83,7 +84,7 @@ THEMES: dict[str, dict] = {
         "bg": (241, 234, 219), "bg2": (228, 219, 200), "fg": (28, 26, 24), "muted": (110, 102, 92),
         "accent": (226, 61, 40), "accent2": (255, 221, 0), "positive": (40, 140, 90),
         "emph": (214, 52, 30), "highlighter": (255, 221, 0),
-        "palette": [(226, 61, 40), (40, 90, 160), (230, 170, 30), (40, 140, 90), (120, 80, 150), (200, 110, 40)],
+        "palette": [(226, 61, 40), (230, 165, 30), (40, 140, 90), (120, 80, 150), (200, 110, 40), (40, 90, 160)],
         "box": (28, 26, 24), "box_fg": (250, 246, 236),
         "font_display": "display", "font_body": "sans", "font_label": "condensed", "font_quote": "serif",
         "caption_case": "upper", "grain": 0.06, "vignette": 0.25, "hud": False, "paper": True,
