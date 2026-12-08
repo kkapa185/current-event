@@ -97,7 +97,8 @@ def stage_plan(run: RunDir) -> None:
     from explainer.visuals.planner import Planner
     p = Planner(dossier=run.load("dossier"), outline=run.load("outline"), script=run.load("script"),
                 audio=run.load("audio"), style=run.state["style"])
-    tl = p.build(use_llm=not run.state.get("no_llm_visuals"))
+    old = run.load("timeline") or {}
+    tl = p.build(use_llm=not run.state.get("no_llm_visuals"), cached_direction=old.get("direction"))
     tl["run_dir"] = str(run.path)
     run.save("timeline", tl)
     log(f"plan: {len(tl['shots'])} shots over {tl['duration']:.0f}s; {len(tl['warnings'])} warnings")

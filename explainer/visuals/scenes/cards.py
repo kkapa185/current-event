@@ -377,7 +377,15 @@ class TimelineScene(CardScene):
         cr.rectangle(0, y - 2 * s, W * line_frac, 4 * s)
         cr.fill()
         st_d = self.style("font_display", 54, "black", color=th["emph"])
-        st_l = self.style("font_body", 32, "semibold", color=th["fg"], max_width=int(spacing * 0.86), align="center")
+        st_l = self.style("font_body", 32, "semibold", color=th["fg"], max_width=int(min(spacing * 0.86, W * 0.3)),
+                          align="center")
+        margin = 40 * s
+
+        def inside(x: float, w: float) -> float:
+            """Keep a label in frame while its marker is on screen (labels may sit off-centre)."""
+            if not 0 <= x <= W:
+                return x
+            return min(max(x, margin + w / 2), W - margin - w / 2)
         for i, e in enumerate(events):
             a = ease.out_back(ease.progress(t, times[i], 0.5))
             if a <= 0:
@@ -388,12 +396,13 @@ class TimelineScene(CardScene):
             d = text.sprite(str(e.get("date", "")), st_d)
             l = text.sprite(str(e.get("label", "")), st_l)
             al = min(1.0, a)
+            dx, lx = inside(x, d.w), inside(x, l.w)
             if up:
-                d.draw(cr, x, y - 40 * s, anchor="cb", alpha=al)
-                l.draw(cr, x, y - 40 * s - d.h - 10 * s, anchor="cb", alpha=al)
+                d.draw(cr, dx, y - 40 * s, anchor="cb", alpha=al)
+                l.draw(cr, lx, y - 40 * s - d.h - 10 * s, anchor="cb", alpha=al)
             else:
-                d.draw(cr, x, y + 40 * s, anchor="ct", alpha=al)
-                l.draw(cr, x, y + 40 * s + d.h + 10 * s, anchor="ct", alpha=al)
+                d.draw(cr, dx, y + 40 * s, anchor="ct", alpha=al)
+                l.draw(cr, lx, y + 40 * s + d.h + 10 * s, anchor="ct", alpha=al)
 
 
 class HeadlinesScene(CardScene):

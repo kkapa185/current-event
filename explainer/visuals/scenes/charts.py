@@ -40,40 +40,75 @@ def compact(v: float, unit: str = "") -> str:
     return s + unit
 
 
+def split_unit(unit: str) -> tuple[str, str]:
+    """('% of basin area') -> ('%', 'of basin area'): a short unit for every value label and the
+    rest as one note, so labels stay short ("79%", "35K cusecs", "$4.2B")."""
+    u = (unit or "").strip()
+    if not u:
+        return "", ""
+    if u.startswith(("$", "€", "£", "¥", "₹")):
+        return u[:1], u[1:].strip()
+    if u.startswith("%"):
+        return "%", u[1:].strip()
+    if len(u) <= 7:
+        return " " + u, ""
+    return "", u
+
+
 class _Chart(CardScene):
-    def frame(self, cr, t):
+    def frame(self, cr, t) -> float:
+        """Background, title, subtitle and source; returns the y where the chart may start."""
         self.bg(cr, t)
         th, s, W = self.theme, self.ctx.s, self.ctx.width
         a = ease.out_cubic(ease.progress(t, 0.0, 0.45))
+        y = 80 * s
         if self.shot.get("title"):
             st = self.style("font_display", 64, "black", color=th["fg"], upper=True, max_width=int(W * 0.8))
-            text.sprite(self.shot["title"], st).draw(cr, 110 * s, 80 * s, alpha=a)
+            sp = text.sprite(self.shot["title"], st)
+            sp.draw(cr, 110 * s, y, alpha=a)
+            y += sp.h + 10 * s
         if self.shot.get("subtitle"):
-            st = self.style("font_body", 30, "medium", color=th["muted"])
-            text.sprite(self.shot["subtitle"], st).draw(cr, 112 * s, 168 * s, alpha=a)
+            st = self.style("font_body", 30, "medium", color=th["muted"], max_width=int(W * 0.8))
+            sp = text.sprite(self.shot["subtitle"], st)
+            sp.draw(cr, 112 * s, y, alpha=a)
+            y += sp.h
         source_note(cr, self.ctx, self.shot.get("source"), a)
+        return y + 40 * s
 
 
 class BarsScene(_Chart):
     kind = "bars"
 
     def draw(self, cr, t):
-        self.frame(cr, t)
+        head = self.frame(cr, t)
         th, s, W, H = self.theme, self.ctx.s, self.ctx.width, self.ctx.height
         items = sorted(self.shot.get("items", []), key=lambda i: -float(i.get("value", 0)))[:10]
         if not items:
             return
-        unit = self.shot.get("unit", "")
+        unit, note = split_unit(self.shot.get("unit", ""))
+        sub = str(self.shot.get("subtitle", "")).lower()
+        if note and all(w in sub for w in note.lower().split()[-2:]):
+            note = ""                               # the subtitle already says it
         vmax = max(float(i["value"]) for i in items) or 1.0
-        top, bottom = 230 * s, H - 110 * s
+        top, bottom = max(240 * s, head + (34 * s if note else 0)), H - 110 * s
         row = min(92 * s, (bottom - top) / len(items))
         bar_h = row * 0.66
-        x0 = 560 * s
-        max_w = W - x0 - 260 * s
         hl = str(self.shot.get("highlight", "")).lower()
         start = float(self.shot.get("at", 0.3))
-        st_l = self.style("font_body", int(min(36, row / s * 0.42)), "bold", color=th["fg"])
+        st_l = self.style("font_body", int(min(36, row / s * 0.42)), "bold", color=th["fg"],
+                          max_width=int(W * 0.3), align="right")
         st_v = self.style("font_display", int(min(44, row / s * 0.5)), "black", color=th["fg"])
+        # the label column is as wide as the widest label (plus a flag), within limits
+        flag_w = bar_h * 0.8 * 4 / 3 + 16 * s if any(it.get("iso2") for it in items) else 0.0
+        widest_l = max(text.sprite(str(it.get("label", "")), st_l).w for it in items)
+        x0 = min(max(110 * s + widest_l + flag_w + 18 * s, 300 * s), W * 0.42)
+        # leave room for the widest final value label to the right of the longest bar
+        widest = max(text.sprite(it.get("display") or compact(float(it["value"]), unit), st_v).w for it in items)
+        max_w = max(W * 0.25, W - x0 - widest - 16 * s - 90 * s)
+        if note:
+            st_n = self.style("font_body", 24, "medium", color=th["muted"])
+            text.sprite(note, st_n).draw(cr, x0, top - 14 * s, anchor="lb",
+                                         alpha=ease.out_cubic(ease.progress(t, 0.0, 0.45)))
         for k, it in enumerate(items):
             at = float(it.get("at", start + k * 0.12))
             g = ease.out_expo(ease.progress(t, at, 1.1))
@@ -113,7 +148,7 @@ class LineScene(_Chart):
     kind = "line"
 
     def draw(self, cr, t):
-        self.frame(cr, t)
+        head = self.frame(cr, t)
         th, s, W, H = self.theme, self.ctx.s, self.ctx.width, self.ctx.height
         series = [sr for sr in self.shot.get("series", []) if len(sr.get("points", [])) >= 2]
         if not series:
@@ -125,7 +160,7 @@ class LineScene(_Chart):
         y_lo = min(0.0, min(ys)) if self.shot.get("zero", True) else min(ys)
         ticks = nice_ticks(y_lo, max(ys) * 1.05)
         y_lo, y_hi = ticks[0], ticks[-1]
-        L, R, T, B = 200 * s, W - 300 * s, 240 * s, H - 150 * s
+        L, R, T, B = 200 * s, W - 300 * s, max(240 * s, head + 10 * s), H - 150 * s
 
         def px(x, y):
             return (L + (x - x_lo) / max(x_hi - x_lo, 1e-9) * (R - L),

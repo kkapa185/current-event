@@ -36,6 +36,9 @@ from explainer.visuals.scenes.map_scene import end_camera
 TITLE_SECONDS = 3.2
 OUTRO_SECONDS = 5.0
 MIN_SHOT = 1.6
+# a card held longer than this (x1.3) cuts back to the map for the rest of its time
+STATIC_MAX = {"stat": 6.5, "text": 6.0, "quote": 9.0, "bars": 9.0, "line": 10.0, "share": 8.0,
+              "compare": 9.0, "list": 9.0, "timeline": 11.0, "headlines": 8.0}
 MIN_BY_TYPE = {"map": 2.2, "stat": 2.2, "text": 1.6, "quote": 3.5, "list": 3.0, "compare": 3.5, "timeline": 3.5,
                "headlines": 3.0, "bars": 3.5, "line": 4.0, "share": 3.0}
 SHOT_TYPES = ["map", "stat", "text", "quote", "list", "compare", "timeline", "headlines", "bars", "line", "share"]
@@ -229,6 +232,11 @@ class Planner:
         self.places_cache[name] = p
         return p
 
+    def country(self, name: str | None) -> geo.Place | None:
+        """A country for a flag (bar labels, comparison sides); no warning when it is not one."""
+        p = self.gaz.resolve(name or "") if name else None
+        return p if p is not None and p.kind == "country" else None
+
     # -- layout ---------------------------------------------------------------------------
     def layout(self) -> dict:
         """Absolute times for every beat (and title/chapter/outro cards)."""
@@ -260,14 +268,26 @@ class Planner:
         return {"items": items, "duration": t}
 
     # -- direction ------------------------------------------------------------------------
-    def direct(self, lay: dict) -> dict[str, list[dict]]:
-        """Ask the director for shots, one chapter per call. Returns beat_id -> raw shots."""
+    def direct(self, lay: dict, cached: dict | None = None) -> dict[str, list[dict]]:
+        """Ask the director for shots, one chapter per call. Returns beat_id -> raw shots.
+        `cached` (a previous timeline's "direction") is reused for chapters whose narration is
+        unchanged, so re-planning after a planner fix costs no LLM call."""
         by_ch: dict[int, list[dict]] = {}
         for it in lay["items"]:
             if it["kind"] == "beat":
                 by_ch.setdefault(int(it["beat"].get("chapter", 0)), []).append(it)
         out: dict[str, list[dict]] = {}
         self.raw_direction = out
+        texts = (cached or {}).get("_narration", {})
+        for ch in list(by_ch):
+            its = by_ch[ch]
+            if cached and all(texts.get(it["beat"]["id"]) == it["beat"]["narration"] and it["beat"]["id"] in cached
+                              for it in its):
+                for it in its:
+                    out[it["beat"]["id"]] = cached[it["beat"]["id"]]
+                del by_ch[ch]
+        if cached and not by_ch:
+            log("planner: reusing the director's shots for every chapter")
         context = self._director_context()
         prev_summary = "This is the start of the video."
         for ch, its in sorted(by_ch.items()):
@@ -309,9 +329,12 @@ class Planner:
         }
 
     # -- resolution -----------------------------------------------------------------------
-    def build(self, use_llm: bool = True) -> dict:
+    def build(self, use_llm: bool = True, cached_direction: dict | None = None) -> dict:
         lay = self.layout()
-        directed = self.direct(lay) if use_llm else {}
+        directed = self.direct(lay, cached_direction) if use_llm else {}
+        self.raw_direction = dict(getattr(self, "raw_direction", {}) or {})
+        self.raw_direction["_narration"] = {it["beat"]["id"]: it["beat"]["narration"]
+                                            for it in lay["items"] if it["kind"] == "beat"}
         shots: list[dict] = []
         sfx: list[dict] = []
         chapters_tl: list[dict] = []
@@ -463,7 +486,8 @@ class Planner:
             if not val or not _numbers(val) or not _numbers(val) <= _numbers(narration):
                 self.warnings.append(f"stat dropped (value not in narration): {val!r}")
                 return None
-            out = {"type": "stat", "value": val, "label": s.get("label") or "", "sub": s.get("sub") or ""}
+            out = {"type": "stat", "value": val, "label": _card_label(s.get("label") or ""),
+                   "sub": _card_label(s.get("sub") or "", 70)}
             wi = None
             for n in _numbers(val):
                 wi = next((i for i, w in enumerate(words) if n in _numbers(w[0])), None)
@@ -515,7 +539,7 @@ class Planner:
             for side in (s.get("left"), s.get("right")):
                 if not side or not side.get("name"):
                     return None
-                p = self.place(side["name"])
+                p = self.country(side["name"])
                 rows = [[str(r[0]), str(r[1])] for r in (side.get("rows") or []) if isinstance(r, list) and len(r) >= 2][:3]
                 for r in rows:
                     if _numbers(r[1]) and not _numbers(r[1]) <= self._dossier_numbers():
@@ -562,7 +586,7 @@ class Planner:
                     return None
                 out["items"] = []
                 for x in items[:10]:
-                    p = self.place(x.get("label"))
+                    p = self.country(x.get("label"))
                     out["items"].append({"label": x["label"], "value": float(x["value"]),
                                          **({"iso2": p.iso2.lower()} if p and p.iso2 and p.kind == "country" else {})})
                 out["highlight"] = s.get("highlight") or ""
@@ -715,6 +739,7 @@ class Planner:
     def _fix_continuity(self, shots: list[dict], total: float) -> list[dict]:
         out: list[dict] = []
         prev_cam: geo.Camera | None = None
+        last_map: dict | None = None
         first_map = True
         for s in shots:
             if s["type"] == "map":
@@ -746,6 +771,18 @@ class Planner:
                 if len(pieces) > 1:
                     prev_cam = end_camera(pieces[-1])
                 out.extend(pieces)
+                last_map = pieces[-1]
+                continue
+            limit = STATIC_MAX.get(s["type"])
+            if limit and last_map is not None and prev_cam is not None and float(s["duration"]) > limit * 1.3:
+                # a card held too long: cut back to the map we were on (RealLifeLore returns to the
+                # map between graphics), everything already drawn, the camera easing in
+                back = self._back_to_map(last_map, prev_cam, float(s["start"]) + limit,
+                                         float(s["duration"]) - limit)
+                s["duration"] = round(limit, 3)
+                out.extend([s, back])
+                prev_cam = end_camera(back)
+                last_map = back
                 continue
             out.append(s)
         # sanity: contiguous, non-overlapping, covering the whole video
@@ -754,6 +791,18 @@ class Planner:
         if out:
             out[-1]["duration"] = round(total - float(out[-1]["start"]), 3)
         return out
+
+    def _back_to_map(self, m: dict, cam: geo.Camera, start: float, dur: float) -> dict:
+        back = {k: v for k, v in m.items() if k not in ("camera_from", "fly", "transition", "caption")}
+        for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label"):
+            back[key] = [dict(el, at=-10.0) for el in m.get(key, []) or []]
+        target = self._push_target(back) or (cam.lon, cam.lat)
+        nc = geo.Camera(cam.lon + (target[0] - cam.lon) * 0.3, cam.lat + (target[1] - cam.lat) * 0.3,
+                        min(cam.radius * 1.15, self.W / (90 / geo.EARTH_KM)))
+        back.update({"start": round(start, 3), "duration": round(dur, 3), "camera_from": _cam_dict(cam),
+                     "camera": _cam_dict(nc), "fly": round(min(dur, 6.0), 2), "continuation": True,
+                     "transition": {"type": "fade", "duration": 0.3}})
+        return back
 
     def _split_map(self, s: dict) -> list[dict]:
         dur = float(s["duration"])
@@ -911,6 +960,18 @@ def _short_date(d: str) -> str:
         return d[:12]
     months = re.search(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*", d or "")
     return f"{months.group(1)} {m.group(1)}" if months else m.group(1)
+
+
+def _card_label(s: str, n: int = 64) -> str:
+    """Card text is read in a second: drop parentheticals, keep it short (cut at a comma when
+    one is near the limit, else at a word)."""
+    s = re.sub(r"\s*\([^)]*\)", "", s or "").strip().rstrip(".")
+    if len(s) <= n:
+        return s
+    head = s[:n]
+    if "," in head and head.rindex(",") > n * 0.45:
+        return head[:head.rindex(",")].strip()
+    return _shorten(s, n)
 
 
 def _shorten(s: str, n: int) -> str:
