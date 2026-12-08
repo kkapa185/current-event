@@ -84,8 +84,13 @@ spans map back to words exactly; sentences are synthesized separately with natur
 ## 8. Rendering
 Cairo draws each frame: the map scene composes ocean (ETOPO1 seafloor through a theme colour
 ramp) and land (hypsometric colour × hillshade mip level matched to zoom, painted through the
-vector coastline clip), lakes, graticule, dimming, highlights, borders, rings, routes with movers,
-fat arrows, pins, labels with collision-aware placement, HUD and caption box; text is rasterised
+vector coastline clip), lakes and rivers, graticule, dimming, highlights, borders, rings, named
+rivers drawn source to mouth, routes with movers, fat arrows, pins, labels, HUD and caption box.
+Labels are laid out last: arrows, routes and pin markers register their screen boxes as
+obstacles; subject country labels go first (centre, then shifted below/above, nudged in from the
+frame edge), then pin names (eight spots around the pin), then arrow/route labels (beside the
+line, sliding along it), then everything else (a ring of candidate spots); a label that finds no
+clear spot is dropped rather than drawn over another. Text is rasterised
 once with real fonts and cached. Transitions (fade, push, wipe, zoom) blend two scenes; global
 layers add chapter tag, vignette and grain. The frame range is cut at shot boundaries into chunks;
 worker processes (forked after the rasters are loaded, so memory is shared) pipe BGRA frames into

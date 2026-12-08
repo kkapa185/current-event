@@ -593,8 +593,11 @@ class MapScene(Scene):
         """Pin names go right of the pin, else left, above or below; never over another label."""
         gap = 6 * self.ctx.s
         for sp, x, y, rr, a in labels:
+            d = (rr + gap) * 0.75
             for ox, oy, anchor in ((x + rr + gap, y, "lm"), (x - rr - gap, y, "rm"),
-                                   (x, y - rr - gap, "cb"), (x, y + rr + gap, "ct")):
+                                   (x, y - rr - gap, "cb"), (x, y + rr + gap, "ct"),
+                                   (x + d, y - d, "lb"), (x + d, y + d, "lt"),
+                                   (x - d, y - d, "rb"), (x - d, y + d, "rt")):
                 rect = self._rect(sp, ox, oy, anchor)
                 if self._free(rect, placed):
                     placed.append(rect)
