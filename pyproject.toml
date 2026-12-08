@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "explainer"
+version = "0.1.0"
+description = "Autonomous researched, fact-checked, map-and-data explainer videos (CaspianReport / RealLifeLore / Wendover / PolyMatter / Vox style)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "pillow>=10",
+  "pycairo>=1.25",
+  "requests>=2.31",
+  "onnxruntime>=1.17",
+  "kokoro-onnx>=0.4",
+  "soundfile>=0.12",
+  "cairosvg>=2.7",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.70"]
+youtube = ["google-api-python-client>=2.100", "google-auth-oauthlib>=1.2"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+explainer = "explainer.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["explainer*"]
+
+[tool.setuptools.package-data]
+"explainer.prompts" = ["*.md"]

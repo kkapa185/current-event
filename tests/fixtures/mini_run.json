@@ -1,0 +1,43 @@
+{
+  "dossier": {
+    "summary": "The Strait of Hormuz carries about a fifth of global oil consumption.",
+    "sources": [
+      {"id": "S1", "url": "https://www.eia.gov/todayinenergy/detail.php?id=61002", "title": "Amid regional conflict, the Strait of Hormuz remains critical oil chokepoint", "publisher": "EIA", "date": "2024-06-16", "type": "government", "domain": "eia.gov"},
+      {"id": "S2", "url": "https://www.reuters.com/world/middle-east/iran-seizes-ship", "title": "Iran seizes Israel-linked container ship near Strait of Hormuz", "publisher": "Reuters", "date": "Apr 13, 2024", "type": "news", "domain": "reuters.com"},
+      {"id": "S3", "url": "https://www.iea.org/reports/oil-security", "title": "Oil security", "publisher": "IEA", "date": "2024", "type": "intergovernmental", "domain": "iea.org"}
+    ],
+    "facts": [
+      {"id": "F1", "claim": "In 2023, oil flow through the Strait of Hormuz averaged 20.9 million barrels per day, about 20% of global petroleum liquids consumption.", "kind": "number", "source_ids": ["S1", "S3"], "quote": "averaged 20.9 million barrels per day (b/d) ... about 20% of global petroleum liquids consumption", "independent_sources": 2},
+      {"id": "F2", "claim": "At its narrowest point the strait is 21 nautical miles (39 kilometres) wide.", "kind": "geography", "source_ids": ["S1", "S3"], "quote": "the strait is 21 miles wide at its narrowest point", "independent_sources": 2},
+      {"id": "F3", "claim": "On 13 April 2024 Iran seized the container ship MSC Aries near the Strait of Hormuz.", "kind": "event", "source_ids": ["S2"], "quote": "Iran seized the Israel-linked container ship MSC Aries", "independent_sources": 1},
+      {"id": "F4", "claim": "Saudi Arabia exported about 6.5 million barrels per day through the strait in 2023, more than any other country.", "kind": "number", "source_ids": ["S1"], "quote": "Saudi Arabia ... 6.5", "independent_sources": 1}
+    ],
+    "places": [
+      {"name": "Strait of Hormuz", "kind": "strait", "why": "the chokepoint"},
+      {"name": "Iran", "kind": "country", "why": "north shore"},
+      {"name": "Oman", "kind": "country", "why": "south shore (Musandam)"},
+      {"name": "Saudi Arabia", "kind": "country", "why": "largest exporter"},
+      {"name": "Persian Gulf", "kind": "sea", "why": "inside the strait"},
+      {"name": "Ras Tanura", "kind": "port", "why": "Saudi export terminal"},
+      {"name": "India", "kind": "country", "why": "buyer"},
+      {"name": "China", "kind": "country", "why": "buyer"}
+    ],
+    "timeline": [
+      {"id": "E1", "date": "1980", "event": "Iran-Iraq War begins", "source_ids": ["S3"]},
+      {"id": "E2", "date": "1984", "event": "Tanker War", "source_ids": ["S3"]},
+      {"id": "E3", "date": "Apr 2024", "event": "MSC Aries seized", "source_ids": ["S2"]}
+    ],
+    "datasets": [
+      {"id": "D1", "title": "Crude exports via Hormuz", "kind": "bars", "unit": "", "subtitle": "million barrels per day, 2023", "items": [{"label": "Saudi Arabia", "value": 6.5}, {"label": "Iraq", "value": 3.3}, {"label": "UAE", "value": 1.9}, {"label": "Kuwait", "value": 1.6}, {"label": "Iran", "value": 1.5}], "source_ids": ["S1"]}
+    ],
+    "quotes": [],
+    "actors": [], "perspectives": [], "open_questions": []
+  },
+  "outline": {"title": "Why the Strait of Hormuz Still Matters", "subtitle": "The world's most important chokepoint", "thumbnail_text": "THE OIL CHOKEPOINT", "thumbnail_place": "Strait of Hormuz", "outro_line": "Geography still decides.", "chapters": [{"number": 1, "title": "The Geography of Oil", "purpose": "", "fact_ids": []}]},
+  "script": {"beats": [
+    {"id": "b001", "chapter": 0, "narration": "Every day, about 20.9 million barrels of oil pass through a strait just 39 kilometres wide. So, how did this narrow channel become the most dangerous waterway on Earth?", "fact_ids": ["F1", "F2"], "visual_intent": "map: globe to Gulf, strait pinned, stat 20.9 million"},
+    {"id": "b002", "chapter": 1, "narration": "The Strait of Hormuz separates Iran to the north from Oman to the south. Behind it lies the Persian Gulf, where Saudi Arabia ships its crude from terminals like Ras Tanura.", "fact_ids": ["F2"], "visual_intent": "map: highlight Iran, Oman, Saudi Arabia; pin Ras Tanura"},
+    {"id": "b003", "chapter": 1, "narration": "In 2023, Saudi Arabia alone sent about 6.5 million barrels per day through the strait, more than any other country.", "fact_ids": ["F4"], "visual_intent": "bars D1, Saudi highlighted"},
+    {"id": "b004", "chapter": 1, "narration": "And in April 2024, Iran showed how quickly that flow can be threatened, when it seized the container ship MSC Aries near the strait.", "fact_ids": ["F3"], "visual_intent": "headlines S2 then map pin"}
+  ]}
+}
