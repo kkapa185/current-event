@@ -50,13 +50,14 @@ def stage_script(run: RunDir) -> None:
 
 
 def stage_factcheck(run: RunDir) -> None:
-    """Fact-check the draft. After a failed gate, running the stage again (plain `resume`, or
-    `daily` once) continues from the edited script and the last round's problems; `resume
-    --from factcheck` starts over from script_draft.json."""
+    """Fact-check the draft. Running the stage again after a failed gate or a crash (plain
+    `resume`, or `daily` once) continues from the checkpointed script and the last round's
+    problems; `resume --from factcheck` starts over from script_draft.json."""
     from explainer.script import factcheck
     d = run.load("dossier")
-    entry = run.state["stages"].get("factcheck", {})
-    prior = run.load("factcheck_report", None) if entry.get("gate") else None
+    prior = run.load("factcheck_report", None) if getattr(run, "resumed", False) else None
+    if prior is not None and (prior.get("passed") or not prior.get("rounds")):
+        prior = None
     start = run.load("script") if prior and run.file("script.json").exists() else run.load("script_draft")
     run.state["factcheck_attempts"] = int(run.state.get("factcheck_attempts", 0)) + 1 if prior else 1
 
@@ -232,6 +233,7 @@ def run_stages(run: RunDir, until: str | None = None) -> RunDir:
             if run.done(name):
                 continue
             log(f"== {name}")
+            run.resumed = name in run.state["stages"]   # ran before (failed, gated or crashed)
             run.mark(name, "running")
             try:
                 STAGE_FUNCS[name](run)

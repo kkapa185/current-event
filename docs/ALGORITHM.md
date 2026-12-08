@@ -40,14 +40,20 @@ Up to `FACTCHECK_MAX_ROUNDS` rounds:
 2. **Numbers in code**: every figure in the narration must match a figure in the cited facts
    (scale words, percentages and rounding understood; tolerance `NUMBER_TOLERANCE`); years must be
    in a cited fact or the timeline.
-3. **Corroboration**: number, date, superlative and attribution claims need
+3. **Corroboration**: number, date, superlative and attribution claims stated as fact need
    `CORROBORATION_MIN_SOURCES` independent publishers. Thin ones get a fresh, independent web check
    that must cite *different* publishers; confirmations add sources, corrections become fixes,
-   unconfirmed claims must be attributed or cut.
+   unconfirmed claims must be attributed or cut. A claim the narration explicitly attributes
+   ("according to Mongabay", "one analysis finds") asserts only that the party said it, so one
+   source carrying it is enough; vague "experts/critics say" needs a fact showing such people.
+   Sourced quotes, stakeholder views and dated events are turned into facts so they can be cited.
 4. **Critic**: whole-script review for misleading framing, missing context, one-sidedness, stale
    "current" figures, speculation as fact.
-5. **Editor** rewrites only the failing beats from dossier facts. The last round only checks:
-   an unchecked edit can never reach production. If blocking issues remain, the run stops.
+5. **Editor** rewrites only the failing beats from dossier facts: cut, soften, attribute to the
+   publisher the fact really comes from, or swap in a listed fact; it may not add names, quotes,
+   critics or causes. The last round only checks: an unchecked edit can never reach production.
+   If blocking issues remain, the run stops. Every round is checkpointed; resuming continues
+   from the edited script and the last problems (cron retries once on its own).
 
 ## 6. Narration with word timings
 Kokoro-82M (ONNX, timestamped export) predicts a duration per phoneme token, so word start/end
