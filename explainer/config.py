@@ -96,7 +96,7 @@ RESEARCH_MIN_FACTS = _int("RESEARCH_MIN_FACTS", 40)
 # A claim with a number, date, superlative or attribution needs this many independent
 # publishers (registrable domains, syndicated copies counted once) before it may be narrated.
 CORROBORATION_MIN_SOURCES = _int("CORROBORATION_MIN_SOURCES", 2)
-FACTCHECK_MAX_ROUNDS = _int("FACTCHECK_MAX_ROUNDS", 3)
+FACTCHECK_MAX_ROUNDS = _int("FACTCHECK_MAX_ROUNDS", 4)
 # Relative tolerance when a narrated number is a rounding of the sourced one (e.g. 20.9 -> 21).
 NUMBER_TOLERANCE = _float("NUMBER_TOLERANCE", 0.051)
 

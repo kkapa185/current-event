@@ -80,7 +80,8 @@ NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 def numbers_in(text: str) -> list[tuple[float, str, str]]:
     """[(value, kind, raw)], kind 'year' | 'pct' | 'num'."""
     out = []
-    for m in NUM.finditer(text or ""):
+    text = re.sub(r"\b(FY|CY|H[12]|Q[1-4])(?=\d)", r"\1 ", text or "")     # FY2024-25 -> FY 2024-25
+    for m in NUM.finditer(text):
         raw, scale = m.group(1), (m.group(2) or m.group(3) or "").lower()
         try:
             v = float(raw.replace(",", ""))
