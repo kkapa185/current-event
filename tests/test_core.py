@@ -368,3 +368,15 @@ def test_footage_refuses_synthetic_clips_and_hides_keys():
     assert _eligible(Candidate("pixabay", "1", "submarine, ocean", text="submarine, ocean", **ok), r, set())
     assert not _eligible(Candidate("pixabay", "2", "ai generated, submarine", text="ai generated, submarine", **ok), r, set())
     assert "abc" not in redact("error for url: https://pixabay.com/api/videos/?key=abc&q=x")
+
+
+def test_footage_one_clip_per_shoot_and_no_wrecks():
+    from explainer.footage import Request, _eligible, family, score
+    from explainer.footage.providers import Candidate
+    r = Request(shot=0, kind="shot", query="tanker ship", alt="", place="", narration="", need=4.0, key="k")
+    ok = dict(width=1920, height=1080, duration=12.0, license="Pixabay Content License", author="M")
+    a = Candidate("pixabay", "95242", "abandoned, boat, tanker, shore", text="abandoned, boat, tanker, shore", **ok)
+    b = Candidate("pixabay", "95243", "abandoned, boat, tanker, shore", text="abandoned, boat, tanker, shore", **ok)
+    good = Candidate("pixabay", "1", "oil tanker, ship, sea", text="oil tanker, ship, sea", **ok)
+    assert family(a) == family(b) and not _eligible(b, r, {a.key, family(a)})
+    assert score(a, "tanker ship") < 1.0 <= score(good, "tanker ship")
