@@ -421,7 +421,7 @@ def _screen(c: Candidate, r: Request) -> Screened | None:
     if any(f is None for f in frames):
         return None
     arr = [np.asarray(f.convert("L"), dtype=np.float32) / 255.0 for f in frames]
-    dark = sum(a.mean() < 0.07 for a in arr)
+    dark = sum(too_dark(a) for a in arr)
     flat = sum(a.std() < 0.035 for a in arr)
     still = all(np.abs(a - b).mean() < 0.01 for a, b in zip(arr, arr[1:]))
     if dark > N_FRAMES // 2 or flat > N_FRAMES // 2 or still:
@@ -518,6 +518,13 @@ CONFIRM_SCHEMA = {
 }
 
 
+def too_dark(a: np.ndarray) -> bool:
+    """A frame (luma 0..1) with nothing to see. A night skyline is dark on average but full of
+    lit windows, so a dark frame passes if at least 1% of it is bright."""
+    m = float(a.mean())
+    return m < 0.03 or (m < 0.07 and float((a > 0.45).mean()) < 0.01)
+
+
 def _confirm(r: Request, q: str, clip: Path, out_dir: Path) -> bool:
     """Look again at the stretch actually cut (four frames across it): a good first frame can
     be followed by a cut to a title card or a presenter."""
@@ -530,7 +537,7 @@ def _confirm(r: Request, q: str, clip: Path, out_dir: Path) -> bool:
     if any(f is None for f in frames):
         return False
     arr = [np.asarray(f.convert("L"), dtype=np.float32) / 255.0 for f in frames]
-    if sum(a.mean() < 0.07 or a.std() < 0.035 for a in arr) > 1:
+    if sum(too_dark(a) or a.std() < 0.035 for a in arr) > 1:
         log(f"footage: cut for shot {r.shot} is too dark or flat; trying another clip")
         return False
     if not (config.FOOTAGE_VERIFY and llm.can_see()):

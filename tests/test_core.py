@@ -380,3 +380,12 @@ def test_footage_one_clip_per_shoot_and_no_wrecks():
     good = Candidate("pixabay", "1", "oil tanker, ship, sea", text="oil tanker, ship, sea", **ok)
     assert family(a) == family(b) and not _eligible(b, r, {a.key, family(a)})
     assert score(a, "tanker ship") < 1.0 <= score(good, "tanker ship")
+
+
+def test_night_scenes_are_not_too_dark():
+    import numpy as np
+    from explainer.footage import too_dark
+    black = np.full((90, 160), 0.02, np.float32)
+    night = np.full((90, 160), 0.04, np.float32)
+    night[40:50, ::7] = 0.9                       # rows of lit windows
+    assert too_dark(black) and too_dark(np.full((90, 160), 0.05, np.float32)) and not too_dark(night)
