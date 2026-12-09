@@ -40,8 +40,14 @@ MIN_SHOT = 1.6
 STATIC_MAX = {"stat": 6.5, "text": 6.0, "quote": 9.0, "bars": 9.0, "line": 10.0, "share": 8.0,
               "compare": 9.0, "list": 9.0, "timeline": 11.0, "headlines": 8.0}
 MIN_BY_TYPE = {"map": 2.2, "stat": 2.2, "text": 1.6, "quote": 3.5, "list": 3.0, "compare": 3.5, "timeline": 3.5,
-               "headlines": 3.0, "bars": 3.5, "line": 4.0, "share": 3.0}
-SHOT_TYPES = ["map", "stat", "text", "quote", "list", "compare", "timeline", "headlines", "bars", "line", "share"]
+               "headlines": 3.0, "bars": 3.5, "line": 4.0, "share": 3.0, "footage": 2.5}
+SHOT_TYPES = ["map", "footage", "stat", "text", "quote", "list", "compare", "timeline", "headlines", "bars", "line",
+              "share"]
+CARD_TYPES = {"stat", "text", "quote", "list", "compare", "timeline", "headlines", "bars", "line", "share"}
+# share of the runtime given to stock footage, by style (CaspianReport cuts to footage most)
+FOOTAGE_SHARE_BY_STYLE = {"atlas": 0.20, "dossier": 0.30, "flat": 0.12, "paper": 0.20}
+FOOTAGE_PIECE = 6.0          # a longer footage shot becomes a montage of clips about this long
+MAX_FOOTAGE_RUN = 2          # footage shots in a row before the picture must return to graphics
 
 # --------------------------------------------------------------------------------------------
 # schema for the director
@@ -89,6 +95,10 @@ SHOT_SCHEMA = {
         "event_ids": {"type": "array", "items": {"type": "string"}},
         "dataset_id": {"type": "string"},
         "source_ids": {"type": "array", "items": {"type": "string"}},
+        "query": {"type": "string", "description": "footage: 2-5 words naming what the camera sees"},
+        "alt_query": {"type": "string", "description": "footage: a broader second query"},
+        "place": {"type": "string", "description": "footage: a place the picture must show (rarely)"},
+        "bg_footage": {"type": "string", "description": "cards: footage query for a blurred moving background"},
     },
     "required": ["type", "cue"],
 }
@@ -298,6 +308,7 @@ class Planner:
             try:
                 res = llm.json("visual_director", DIRECTOR_SCHEMA, effort="medium",
                                style=self.style, style_guide=STYLE_GUIDES.get(self.style, ""),
+                               footage_rules=self.footage_rules(),
                                chapter=ch, beats=beats_view, previous=prev_summary,
                                max_shot_seconds=config.MAX_SHOT_SECONDS, **context)
                 for bb in res.get("beats", []):
@@ -309,6 +320,17 @@ class Planner:
                 self.warnings.append(f"director failed for chapter {ch}: {e}")
                 log(f"planner: director failed for chapter {ch} ({e}); using rules")
         return out
+
+    def footage_share(self) -> float:
+        if not config.FOOTAGE_ENABLED:
+            return 0.0
+        return config.FOOTAGE_SHARE if config.FOOTAGE_SHARE >= 0 else FOOTAGE_SHARE_BY_STYLE.get(self.style, 0.2)
+
+    def footage_rules(self) -> str:
+        share = self.footage_share()
+        if share <= 0:
+            return "Stock footage is not available for this video: never use footage shots or bg_footage."
+        return FOOTAGE_RULES.replace("{share}", str(int(round(share * 100))))
 
     def _director_context(self) -> dict:
         d = self.dossier
@@ -438,8 +460,22 @@ class Planner:
             shot["duration"] = round(end - t_rel, 3)
             shot["beat_id"] = it["beat"]["id"]
             self._localize_times(shot, words, t_rel)
+            if shot["type"] == "footage":
+                fb = self._spoken_card(words, t_rel, end)
+                if fb:
+                    shot["fallback_text"] = fb
             out.append(shot)
         return out
+
+    def _spoken_card(self, words: list[list], t0: float, t1: float) -> dict | None:
+        """Kinetic text of the words spoken between t0 and t1 (a footage shot's fallback)."""
+        idx = [i for i, w in enumerate(words) if t0 - 0.05 <= w[1] < t1]
+        if not idx:
+            return None
+        sel = idx[:9]
+        fb = {"type": "text", "text": " ".join(words[i][0] for i in sel).strip(), "highlight": "", "_word_idx": sel}
+        self._localize_times(fb, words, t0)
+        return fb
 
     def _localize_times(self, shot: dict, words: list[list], t_shot: float) -> None:
         """Turn element cues (word indices) into seconds from the shot start."""
@@ -478,9 +514,26 @@ class Planner:
     def _resolve_shot(self, s: dict, words: list[list]) -> dict | None:
         typ = s["type"]
         narration = " ".join(w[0] for w in words)
+        self._narr = narration
         th = self.theme
         if typ == "map":
             return self._resolve_map(s, words)
+        if typ == "footage":
+            q = _clean_query(s.get("query"))
+            if not q or not config.FOOTAGE_ENABLED:
+                return None
+            out = {"type": "footage", "query": q, "alt_query": _clean_query(s.get("alt_query")), "narration": narration}
+            if s.get("place"):
+                out["place"] = str(s["place"]).strip()[:60]
+                out["label"] = str(s.get("label") or s["place"]).strip()[:48]
+            cap = s.get("caption")
+            if isinstance(cap, str):
+                cap = {"text": cap}
+            if isinstance(cap, dict) and cap.get("text"):
+                wi = find_cue(words, cap.get("cue"), 0)
+                out["caption"] = {"text": str(cap["text"])[:60], "highlight": cap.get("highlight") or "",
+                                  **({"_wi": wi} if wi is not None else {})}
+            return self._common(s, out)
         if typ == "stat":
             val = str(s.get("value") or "").strip()
             if not val or not _numbers(val) or not _numbers(val) <= _numbers(narration):
@@ -603,6 +656,11 @@ class Planner:
         tr = s.get("transition") or "cut"
         if tr != "cut":
             out["transition"] = {"type": tr, "duration": 0.45}
+        if out.get("type") in CARD_TYPES and s.get("bg_footage") and self.footage_share() > 0:
+            q = _clean_query(s.get("bg_footage"))
+            if q:
+                out["bg_query"] = q
+                out.setdefault("narration", getattr(self, "_narr", ""))
         return out
 
     def _dossier_numbers(self) -> set[str]:
@@ -773,6 +831,19 @@ class Planner:
                 out.extend(pieces)
                 last_map = pieces[-1]
                 continue
+            if s["type"] == "footage":
+                for piece in self._split_footage(s):
+                    bd = piece.pop("backdrop", None)
+                    if last_map is not None and prev_cam is not None:
+                        piece["fallback"] = self._back_to_map(last_map, prev_cam, float(piece["start"]),
+                                                              float(piece["duration"]))
+                    elif piece.get("fallback_text"):
+                        piece["fallback"] = dict(piece["fallback_text"], **({"backdrop": bd} if bd else {}))
+                    if piece.get("fallback"):
+                        piece["fallback"]["from_footage"] = f"{piece.get('beat_id')}|{piece['query']}"
+                    piece.pop("fallback_text", None)
+                    out.append(piece)
+                continue
             limit = STATIC_MAX.get(s["type"])
             if limit and last_map is not None and prev_cam is not None and float(s["duration"]) > limit * 1.3:
                 # a card held too long: cut back to the map we were on (RealLifeLore returns to the
@@ -790,19 +861,73 @@ class Planner:
             a["duration"] = round(max(0.2, float(b["start"]) - float(a["start"])), 3)
         if out:
             out[-1]["duration"] = round(total - float(out[-1]["start"]), 3)
+        return self._footage_budget(out, total)
+
+    def _split_footage(self, s: dict) -> list[dict]:
+        """A long footage shot becomes a montage: several clips of the same subject, each a few
+        seconds, as editors cut B-roll (the footage stage picks a different clip for each)."""
+        dur = float(s["duration"])
+        if dur <= FOOTAGE_PIECE * 1.4:
+            return [s]
+        n = int(math.ceil(dur / FOOTAGE_PIECE))
+        part = dur / n
+        pieces = []
+        for k in range(n):
+            p = {kk: vv for kk, vv in s.items() if kk not in ("caption", "fallback_text", "transition") or k == 0}
+            p["start"] = round(float(s["start"]) + part * k, 3)
+            p["duration"] = round(part, 3)
+            p["part"] = k
+            if k:
+                p.pop("label", None)
+                fb = s.get("fallback_text")
+                if fb:
+                    # the same spoken words, already on screen where they were said before this piece
+                    p["fallback_text"] = dict(fb, word_times=[round(w - part * k, 3) for w in fb.get("word_times", [])])
+            pieces.append(p)
+        return pieces
+
+    def _footage_budget(self, shots: list[dict], total: float) -> list[dict]:
+        """Keep footage to its share of the runtime and at most MAX_FOOTAGE_RUN shots in a row;
+        shots over the limit take their fallback (the map or the spoken words)."""
+        def is_f(i: int) -> bool:
+            return 0 <= i < len(shots) and shots[i]["type"] == "footage"
+
+        def demote(i: int) -> None:
+            s = shots[i]
+            fb = s.get("fallback")
+            if fb:
+                fb = dict(fb, start=s["start"], duration=s["duration"], beat_id=s.get("beat_id"))
+                shots[i] = fb
+            else:
+                shots[i] = {"type": "text", "text": "", "start": s["start"], "duration": s["duration"]}
+                if i > 0:   # nothing to show instead: the previous picture holds
+                    shots[i - 1]["duration"] = round(float(shots[i - 1]["duration"]) + float(s["duration"]), 3)
+                    shots[i]["_drop"] = True
+
+        run = 0
+        for i in range(len(shots)):
+            run = run + 1 if is_f(i) else 0
+            if run > MAX_FOOTAGE_RUN:
+                demote(i)
+                run = 0
+        limit = max(config.FOOTAGE_MAX_SHARE, self.footage_share()) * total
+        foot = [i for i in range(len(shots)) if is_f(i)]
+        used = sum(float(shots[i]["duration"]) for i in foot)
+        # demote the footage shots that sit in runs first, then the latest ones
+        for i in sorted(foot, key=lambda i: (-(is_f(i - 1) + is_f(i + 1)), -i)):
+            if used <= limit:
+                break
+            used -= float(shots[i]["duration"])
+            demote(i)
+        out = [s for s in shots if not s.get("_drop")]
+        n_f = sum(s["type"] == "footage" for s in out)
+        if n_f:
+            share = sum(float(s["duration"]) for s in out if s["type"] == "footage") / max(total, 1)
+            log(f"planner: {n_f} footage shots, {share:.0%} of the runtime")
         return out
 
     def _back_to_map(self, m: dict, cam: geo.Camera, start: float, dur: float) -> dict:
-        back = {k: v for k, v in m.items() if k not in ("camera_from", "fly", "transition", "caption")}
-        for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label"):
-            back[key] = [dict(el, at=-10.0) for el in m.get(key, []) or []]
-        target = self._push_target(back) or (cam.lon, cam.lat)
-        nc = geo.Camera(cam.lon + (target[0] - cam.lon) * 0.3, cam.lat + (target[1] - cam.lat) * 0.3,
-                        min(cam.radius * 1.15, self.W / (90 / geo.EARTH_KM)))
-        back.update({"start": round(start, 3), "duration": round(dur, 3), "camera_from": _cam_dict(cam),
-                     "camera": _cam_dict(nc), "fly": round(min(dur, 6.0), 2), "continuation": True,
-                     "transition": {"type": "fade", "duration": 0.3}})
-        return back
+        return back_to_map(m, cam, start, dur, self.W)
 
     def _split_map(self, s: dict) -> list[dict]:
         dur = float(s["duration"])
@@ -904,6 +1029,11 @@ class Planner:
                 val = w[0].rstrip(".,;:")
             label = " ".join(x[0] for x in words[k + 2:k + 9]).rstrip(".,;:")
             shots.append({"type": "stat", "value": val, "label": label, "_wi": k})
+        if not shots and self.footage_share() > 0:
+            q = suggest_query(narration)
+            if q:
+                shots.append({"type": "footage", "query": q, "alt_query": " ".join(q.split()[:2]),
+                              "narration": narration})
         if not shots:
             sent = re.split(r"(?<=[.?!])\s+", narration)
             best = max(sent, key=lambda x: (x.endswith("?"), -abs(len(x.split()) - 10)))
@@ -954,6 +1084,78 @@ class Planner:
         return secs
 
 
+def back_to_map(m: dict, cam: geo.Camera, start: float, dur: float, W: int) -> dict:
+    """The map shot `m` again, everything already drawn, the camera easing in from `cam`: what
+    the picture returns to after a card is held too long, or instead of a missing picture."""
+    back = {k: v for k, v in m.items() if k not in ("camera_from", "fly", "transition", "caption", "suppress")}
+    for key in ("highlight", "river", "route", "arrow", "ring", "pin", "label"):
+        back[key] = [dict(el, at=-10.0) for el in m.get(key, []) or []]
+    target = Planner._push_target(back) or (cam.lon, cam.lat)
+    nc = geo.Camera(cam.lon + (target[0] - cam.lon) * 0.3, cam.lat + (target[1] - cam.lat) * 0.3,
+                    min(cam.radius * 1.15, W / (90 / geo.EARTH_KM)))
+    back.update({"start": round(start, 3), "duration": round(dur, 3), "camera_from": _cam_dict(cam),
+                 "camera": _cam_dict(nc), "fly": round(min(dur, 6.0), 2), "continuation": True,
+                 "transition": {"type": "fade", "duration": 0.3}})
+    return back
+
+
+def _clean_query(q) -> str:
+    q = re.sub(r"[^\w\s'-]", " ", str(q or "")).strip()
+    return " ".join(q.split()[:6])
+
+
+# rule fallback: words in the narration -> a stock footage query
+_LEXICON = [
+    (r"\btankers?\b|\bcrude\b|\boil shipments?\b", "oil tanker at sea"),
+    (r"\blng\b|liquefied natural gas", "lng tanker ship"),
+    (r"\bcontainer|\bports?\b|\bharbou?rs?\b|\bshipping\b", "container port cranes"),
+    (r"\bships?\b|\bvessels?\b|\bfreighters?\b", "cargo ship at sea"),
+    (r"\brefiner(y|ies)\b|\bpetrochemical", "oil refinery"),
+    (r"\bpipelines?\b", "oil pipeline"),
+    (r"\bnav(y|al)\b|\bwarships?\b|\bdestroyers?\b|\bfleet\b", "navy warship at sea"),
+    (r"\btroops\b|\bsoldiers\b|\barmy\b|\bmilitary exercises?\b", "military exercise"),
+    (r"\bfactor(y|ies)\b|\bmanufactur|\bassembly line", "factory production line"),
+    (r"\bfarm(s|ers?|land)?\b|\bcrops?\b|\bharvest|\brice\b|\bwheat\b|\birrigat", "farmers in field"),
+    (r"\bdams?\b|\bbarrages?\b|\breservoirs?\b", "dam water spillway"),
+    (r"\brivers?\b|\bdelta\b", "river aerial"),
+    (r"\bfish(ing|ermen)\b", "fishing boats"),
+    (r"\bcoal\b|\bmines?\b|\bmining\b", "coal mine"),
+    (r"\belectricity\b|\bpower (grid|plant)s?\b|\bpower lines?\b", "power lines"),
+    (r"\bairports?\b|\bairlines?\b|\bflights?\b|\baircraft\b", "airplane takeoff"),
+    (r"\brail(way)?s?\b|\btrains?\b", "freight train"),
+    (r"\btrucks?\b|\bhighways?\b|\broads?\b", "highway traffic"),
+    (r"\bcit(y|ies)\b|\burban\b|\bskyline", "city skyline aerial"),
+    (r"\btrade\b|\bexports?\b|\bimports?\b|\bgoods\b", "container ship"),
+]
+
+
+def suggest_query(narration: str) -> str:
+    for pat, q in _LEXICON:
+        if re.search(pat, narration or "", re.I):
+            return q
+    return ""
+
+
+FOOTAGE_RULES = """10. Stock footage. A "footage" shot puts real stock video (B-roll) on screen, as news and
+   documentary channels cut to it. Use it for the physical side of the story: ships, ports,
+   pipelines, refineries, factories, farms, rivers, cities, people at work, aircraft, trains,
+   military hardware in general. Aim for about {share}% of the runtime as footage, in shots of
+   3-6 s, spread through the video (the cold open is a good place); never more than two footage
+   shots in a row. Not for read-out numbers (stat cards), geography (maps), quotes or timelines.
+   - query: 2-5 plain words naming what the camera sees, generic and concrete: "oil tanker at
+     sea", "container port cranes", "rice farmers in paddy", "city skyline night". No names of
+     people, dates or events. A place name only when the picture must show that place
+     ("Singapore skyline"); then also set place to that name.
+   - alt_query: a broader second query ("tanker ship").
+   - caption: optional, as on maps (2-6 words, one highlight word).
+   - Footage is illustrative: never make it look like a record of a specific event, person or
+     date the narration mentions.
+   Cards (stat, text, quote, list, compare, timeline, headlines, bars, line, share) may also set
+   bg_footage: a footage query for a blurred, darkened moving background behind the card instead
+   of the map, e.g. "oil refinery night" behind a number about oil; use it on about one card in
+   three."""
+
+
 def _short_date(d: str) -> str:
     m = re.search(r"(1[5-9]\d\d|20\d\d)", d or "")
     if not m:
@@ -992,11 +1194,13 @@ STYLE_GUIDES = {
         "palette colours. Use fat curved arrows for movement and pressure, dashed routes for shipping/"
         "supply lines, rings for ranges, pins for cities and facilities, a black caption box with ONE "
         "yellow keyword for the key number or idea of the beat. Cut to stat cards for big numbers, to bar "
-        "charts for rankings. Keep 4-7 s per shot."),
+        "charts for rankings, to stock footage (Wendover style) for the vehicles, infrastructure and places "
+        "being described. Keep 4-7 s per shot."),
     "dossier": (
         "CaspianReport look. Sober, dark, analytical. Maps are muted with a coordinate HUD; red highlights "
         "for the actor being discussed. Favour maps for geography, timelines for history, quote cards for "
-        "official statements, compare cards for actor-vs-actor capability, headlines for recent events. "
+        "official statements, compare cards for actor-vs-actor capability, headlines for recent events, and "
+        "cut away to dark-graded stock footage of the ships, ports, plants and cities the story is about. "
         "Captions are short analytical labels. Fewer gimmicks, steady pacing, 5-7 s per shot."),
     "flat": (
         "PolyMatter look. Flat bold blue world, no terrain. Heavy use of kinetic text for the witty lines, "

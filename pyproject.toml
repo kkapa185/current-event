@@ -16,6 +16,7 @@ dependencies = [
   "kokoro-onnx>=0.4",
   "soundfile>=0.12",
   "cairosvg>=2.7",
+  "fonttools>=4.40",
 ]
 
 [project.optional-dependencies]

@@ -13,6 +13,7 @@ describes the pipeline step by step.
 
 ```
 discover → research → outline → script → fact-check gate → TTS (word timings) → shot planning
+        → stock footage (search, vision check, cut, grade) → layout check (overlaps, glyphs)
         → music/SFX → render (parallel cairo → x264) → mix (EBU R128) → mux + captions
         → title/description/sources/thumbnail → audit gate → upload (optional)
 ```
@@ -104,9 +105,12 @@ explainer/
     geo.py             gazetteer (Natural Earth + chokepoints), orthographic camera, flights
     basemap.py         terrain/ocean rasters, mip-mapped hillshade
     theme.py           atlas (RLL/Wendover), dossier (CaspianReport), flat (PolyMatter), paper (Vox)
-    planner.py         narration + word timings → timed, validated shot list
+    planner.py         narration + word timings → timed, validated shot list (with footage budget)
+    layout_check.py    renders sample frames, finds text overlaps/off-screen/missing glyphs, fixes them
+    text.py            font rendering; every string is cleaned against the font's character map
     render.py          parallel frame rendering, transitions, encoding, mux
-    scenes/            map, title/chapter/stat/text/quote/list/compare/timeline/headlines, charts
+    scenes/            map, title/chapter/stat/text/quote/list/compare/timeline/headlines, charts, footage
+  footage/             stock footage: providers (Commons, NASA, Pexels, Pixabay), search, vision check, cut
   publish/             metadata + captions, thumbnail, YouTube upload
 docs/                  ALGORITHM.md, STYLE_ANALYSIS.md
 tests/                 deterministic tests (no network)
@@ -118,7 +122,12 @@ tests/                 deterministic tests (no network)
   Google Fonts (OFL), flags from flag-icons (MIT), and the voice is Kokoro-82M (Apache-2.0). The
   music is generated per video, so there are no licensing questions. Put licensed tracks in
   `MUSIC_DIR` to use those instead.
-- No archival photos or footage. Every image is drawn from data, so nothing needs clearing.
+- Stock footage comes only from free sources whose licence allows reuse: Wikimedia Commons
+  (public domain, CC0, CC BY) and NASA work without keys; free `PEXELS_API_KEY` and
+  `PIXABAY_API_KEY` add two large b-roll libraries. Every clip is credited on screen and in the
+  description, and labelled as illustrative. `FOOTAGE_ENABLED=0` turns it off; a shot whose
+  search fails falls back to the map or kinetic text. Wikimedia asks automated clients for a
+  contact in the User-Agent: set `WIKIMEDIA_CONTACT` to your own URL or e-mail.
 - The voice is synthetic, and the description says so.
 - Research quality depends on the provider's web access. The fact-check gate is strict by design,
   so expect some runs to stop rather than publish something weak.

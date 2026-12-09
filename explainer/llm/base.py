@@ -27,3 +27,10 @@ class Provider:
                  effort: str | None = None) -> Any:
         """Search the web as needed and answer with JSON matching `schema`."""
         raise ProviderError(f"{self.name} cannot search the web")
+
+    can_see = False  # True when the provider can look at images
+
+    def vision_json(self, system: str, user: str, images: list, schema: dict, *,
+                    effort: str | None = None) -> Any:
+        """Look at the image files `images` (paths) and answer with JSON matching `schema`."""
+        raise ProviderError(f"{self.name} cannot look at images")

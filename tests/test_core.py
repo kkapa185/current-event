@@ -212,3 +212,68 @@ def test_quotes_views_and_events_become_citable_facts():
     assert len(claims) == 4 and 'A. Analyst said: "political, not hydrological"' in claims
     annotate(d)
     assert len(d["facts"]) == 4                     # idempotent
+
+
+def test_text_clean_never_draws_tofu_or_replacement_chars():
+    from explainer.visuals.text import clean, unsafe_chars
+    s = "Port Klang​ � □ − 5°C → şehir\x07"
+    out = clean(s)
+    assert "�" not in out and "□" not in out and "​" not in out and "\x07" not in out
+    assert "Port Klang" in out
+    assert unsafe_chars("ok �") == ["�"]
+    assert unsafe_chars("plain ascii, 1.5%") == []
+
+
+def test_footage_licences_and_credit():
+    from explainer.footage.providers import Candidate, license_class
+    assert license_class("Public domain") == "pd" and license_class("CC0") == "cc0"
+    assert license_class("CC BY 3.0") == "cc-by" and license_class("CC BY-SA 4.0") == "cc-by-sa"
+    assert license_class("CC BY-NC 2.0") == "other" and license_class("", "nasa") == "pd"
+    c = Candidate("nasa", "x", "t", author="NASA", license="Public domain (NASA)")
+    assert c.credit() == "NASA"
+    c = Candidate("commons", "1", "t", author="J. Doe", license="CC BY 4.0")
+    assert c.credit() == "J. Doe / Wikimedia Commons (CC BY 4.0)"
+
+
+def test_footage_score_prefers_matching_clean_broll():
+    from explainer.footage import score
+    from explainer.footage.providers import Candidate
+    good = Candidate("commons", "1", "Oil tanker at sea, aerial", text="Oil tanker at sea, aerial", width=1920, height=1080,
+                     license="Public domain")
+    talk = Candidate("commons", "2", "Press conference on oil tanker seizure",
+                     text="Press conference on oil tanker seizure speech", width=1920, height=1080, license="Public domain")
+    old = Candidate("commons", "3", "Oil tanker 1932", text="Oil tanker 1932", width=1920, height=1080,
+                    license="Public domain")
+    q = "oil tanker at sea"
+    assert score(good, q) > score(talk, q) and score(good, q) > score(old, q)
+
+
+def test_planner_footage_montage_and_budget():
+    from explainer.visuals.planner import Planner, suggest_query
+    assert suggest_query("Tankers carry crude through the strait") == "oil tanker at sea"
+    p = Planner.__new__(Planner)
+    p.style, p.W = "dossier", 1920
+    long = {"type": "footage", "query": "container port", "start": 0.0, "duration": 14.0, "beat_id": "b1",
+            "fallback_text": {"type": "text", "text": "a b", "word_times": [1.0, 9.0]}}
+    pieces = p._split_footage(long)
+    assert len(pieces) == 3 and all(x["type"] == "footage" for x in pieces)
+    assert pieces[1]["fallback_text"]["word_times"][0] < 0          # already spoken: shown at once
+    shots = [dict(type="footage", query="q", start=float(i * 4), duration=4.0, beat_id="b",
+                  fallback={"type": "text", "text": "w"}) for i in range(5)]
+    out = p._footage_budget(shots, 20.0)
+    runs, run = [], 0
+    for s in out:
+        run = run + 1 if s["type"] == "footage" else 0
+        runs.append(run)
+    assert max(runs) <= 2
+    assert sum(s["duration"] for s in out if s["type"] == "footage") <= 0.4 * 20.0 + 1e-6
+
+
+def test_layout_problems_detects_overlap_and_offscreen():
+    from explainer.visuals.layout_check import problems
+    a = (100, 100, 300, 140, 1.0, "content", "HELLO", "sans", 1)
+    b = (250, 110, 400, 150, 1.0, "caption", "WORLD", "display", 2)
+    c = (1800, 500, 2000, 540, 1.0, "content", "EDGE", "sans", 3)
+    line2 = (100, 130, 300, 170, 1.0, "content", "HELLO", "sans", 1)   # same block: not an overlap
+    kinds = [x["kind"] for x in problems([a, b, c, line2], 1920, 1080, 1.0)]
+    assert kinds.count("overlap") == 1 and kinds.count("offscreen") == 1

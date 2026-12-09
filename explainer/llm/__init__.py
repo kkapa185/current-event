@@ -31,7 +31,7 @@ _PROVIDERS: dict[str, Provider] = {
     "openai_compat": OpenAICompat(),
 }
 
-__all__ = ["text", "json", "research", "render_prompt", "ProviderError", "available_providers",
+__all__ = ["text", "json", "research", "vision_json", "render_prompt", "ProviderError", "available_providers",
            "extract_json", "validate"]
 
 
@@ -121,6 +121,25 @@ def research(prompt: str, schema: dict, *, max_searches: int = 30, effort: str |
         return data
 
     return _with_chain(prompt, providers, call)
+
+
+def vision_json(prompt: str, schema: dict, images: list, *, effort: str | None = None, **vars: Any) -> Any:
+    """Like json(), for a prompt that needs to look at image files (first provider that can see)."""
+    system, user = render_prompt(prompt, **vars)
+    providers = [p for p in available_providers() if getattr(p, "can_see", False)]
+
+    def call(p: Provider) -> Any:
+        data = p.vision_json(system, user, images, schema, effort=effort)
+        errors = validate(data, schema)
+        if errors:
+            raise ValueError(f"invalid JSON: {errors[:5]}")
+        return data
+
+    return _with_chain(prompt, providers, call)
+
+
+def can_see() -> bool:
+    return any(getattr(p, "can_see", False) for p in available_providers())
 
 
 def can_research() -> bool:

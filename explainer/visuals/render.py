@@ -146,7 +146,7 @@ class Timeline:
 
     def _overlays(self, cr, T: float, shot: dict) -> None:
         th = self.theme
-        if shot.get("type") not in ("chapter", "title"):
+        if shot.get("type") not in ("chapter", "title") and "chapter_tag" not in shot.get("suppress", []):
             ch = self.chapter_at(T)
             if ch:
                 a = ease.fade_in_out(T, ch["start"], ch.get("end", self.duration), 0.6, 0.4)
@@ -194,6 +194,8 @@ def _render_chunk(args) -> tuple[int, str, float]:
     finally:
         enc.stdin.close()
         enc.wait()
+        from explainer.visuals.scenes.footage import close_all
+        close_all()
     if enc.returncode:
         raise RuntimeError(f"ffmpeg failed on chunk {k}")
     return k, out, time.time() - t0
@@ -230,6 +232,8 @@ def render(timeline: dict, out: Path, *, workers: int | None = None, preview: bo
     for d in ("110m", "50m", "10m"):
         geo.countries(d)
     _TL = tl
+    from explainer.visuals.scenes.footage import close_all
+    close_all()                     # no clip decoder may be shared by forked workers
     workers = workers or config.RENDER_WORKERS
     seg_dir = out.parent / (out.stem + "_segments")
     seg_dir.mkdir(parents=True, exist_ok=True)

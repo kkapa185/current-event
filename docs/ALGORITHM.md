@@ -1,8 +1,8 @@
 # The algorithm: from a topic (or nothing) to a finished video
 
 ```
-discover ─▶ research ─▶ outline ─▶ script ─▶ factcheck ─▶ tts ─▶ plan ─▶ music ─▶ render ─▶ mix ─▶ assemble ─▶ package ─▶ audit ─▶ publish
- (auto)      dossier      chapters   beats     gate          words  shots   score    frames   LUFS    mp4+srt     meta/thumb   gate     (optional)
+discover ─▶ research ─▶ outline ─▶ script ─▶ factcheck ─▶ tts ─▶ plan ─▶ footage ─▶ layout ─▶ music ─▶ render ─▶ mix ─▶ assemble ─▶ package ─▶ audit ─▶ publish
+ (auto)      dossier      chapters   beats     gate          words  shots   b-roll     text QA    score    frames   LUFS    mp4+srt     meta/thumb   gate     (optional)
 ```
 
 Every stage reads the artifacts of earlier stages from the run folder (`runs/<date>_<slug>/`)
@@ -87,6 +87,74 @@ spans map back to words exactly; sentences are synthesized separately with natur
    counting numbers, a hit on chapter cards; music sections follow chapters (sparse intro, lifts
    into chapter cards, fuller body, quiet outro).
 
+## 7b. Stock footage (b-roll)
+News explainers cut away from the map to real pictures while the narrator describes something
+physical: a tanker in a strait, a container port, a crowded ghat, a rocket on the pad. The
+pipeline does the same, with no human in the loop.
+
+**Where footage goes (plan stage).** The visual director may place a `footage` shot on a beat
+whose narration names something you can film (a vessel, a place type, an activity, a landscape),
+with a short search query, an alternative query, the place it would show and a caption. It never
+places footage on numbers, quotes, dates or claims about specific events (the map, stat card or
+chart says those better, and a stock clip cannot be *of* the event). Cards may also ask for a
+`bg_footage` backdrop: a blurred, darkened clip behind a stat or quote. Code then enforces the
+budget: the style's share of the runtime (dossier 25%, atlas/flat 20%, paper 15%; never over
+`FOOTAGE_MAX_SHARE`=40%), at most two footage shots in a row, and a shot longer than 8.4 s is
+split into a montage of ~6 s pieces. Every footage shot carries a fallback (back to the map at the
+current view, or the spoken words as kinetic text) so a failed search never leaves a hole.
+
+**Where footage comes from (the resource store).** Only sources whose licence allows reuse in a
+monetised video, all free:
+
+| provider | key | licence | notes |
+|---|---|---|---|
+| Wikimedia Commons | none | PD / CC0 / CC BY (CC BY-SA opt-in) | news-adjacent places, ports, ships, cities; a contact URL in the User-Agent is required |
+| NASA Image and Video Library | none | public domain (US Gov) | Earth from orbit, launches, storms, glaciers |
+| Pexels | `PEXELS_API_KEY` (free) | Pexels licence | generic modern b-roll, 4K |
+| Pixabay | `PIXABAY_API_KEY` (free) | Pixabay licence | generic b-roll |
+
+Non-commercial, no-derivatives and unknown licences are refused. Searches are cached for
+`FOOTAGE_SEARCH_CACHE_DAYS`; hosts get polite pacing, 429 back-off and a circuit breaker.
+
+**How a clip is chosen (footage stage).** For each request:
+1. search every active provider with the query (then the alternative query);
+2. filter: allowed licence, landscape, ≥`FOOTAGE_MIN_WIDTH` wide, long enough (≥65% of the shot,
+   since slow motion is allowed), not used by a video in the last `FOOTAGE_REUSE_DAYS`, not too big;
+3. score the metadata: query words in title/description/tags, place match, resolution, duration
+   fit, penalties for talking heads, interviews, logos, archival and graphic terms;
+4. screen the top `FOOTAGE_SCREEN`: download a preview, sample six frames, reject dark, flat or
+   frozen clips;
+5. a vision model, acting as a picture editor, sees a contact sheet of the survivors and picks
+   the one that shows the subject, with no burned-in text, logos, watermarks, faces talking to
+   camera or graphic content, and that would not mislead (a recognisable wrong city is refused
+   when the narration names a place); it also picks the best start frame;
+6. cut: seek, conform the speed if needed, scale and crop to 16:9, 30 fps, a per-style grade
+   (dossier: cool and dark; paper: warm and soft) and x264;
+7. second look: the vision model checks frames from the actual cut (a source file can change
+   scene after the sampled frames); a failed check tries the next candidate, then the fallback.
+
+The rendered shot slowly pushes in or out (Ken Burns), darkens towards the bottom for the
+caption, keeps the style's HUD, and credits the clip on screen (`Footage: author / library
+(licence)`); the description lists every clip with its page and licence, under "Stock footage
+(illustrative, not of the events described)". Choices are saved (`footage/choices.json`), so a
+resumed run reuses them.
+
+## 7c. Text safety: no tofu, no overlaps
+Every string drawn on screen passes one choke point (`visuals/text.sprite`), which cleans it
+against the actual font's character map (fontTools): replacement and box characters, control and
+zero-width characters are removed; typographic characters the font lacks get ASCII stand-ins
+(minus and dashes, quotes, ellipsis, arrows, ×, ≈, °, currency signs); accented letters fall back
+to their base letter. So `□` and `�` cannot reach a frame. Title, description, tags and captions
+are cleaned the same way.
+
+The layout stage then renders two sample frames of every shot at half resolution with recording
+on: each text sprite reports its ink box, the font role and a tag (content, caption, credit,
+label, source, chapter tag). Problems are any two different text blocks whose ink overlaps, any
+text past the frame edge, and any character the font cannot draw. Fixes are automatic: an
+optional overlay involved in a clash (chapter tag, source note, credit, label, caption) is
+suppressed for that shot; a card that still clashes is replaced by the map at the current view.
+The frames are checked again, and anything left fails the audit gate.
+
 ## 8. Rendering
 Cairo draws each frame: the map scene composes ocean (ETOPO1 seafloor through a theme colour
 ramp) and land (hypsometric colour × hillshade mip level matched to zoom, painted through the
@@ -108,5 +176,6 @@ the topic: key, progression, tempo) is ducked under the voice by a side-chain en
 added; the mix is loudness-normalised (two-pass EBU R128) to `FINAL_LUFS`. Captions (SRT) come
 from word timings and are muxed as a subtitle track. Packaging writes title, description with
 chapter timestamps and the cited sources, tags, an RLL-style thumbnail and a review contact sheet.
-The audit checks duration, loudness, black frames, metadata and the fact-check result before the
-optional upload (private or scheduled by default).
+The audit checks duration, loudness, black frames, metadata, the fact-check result, footage
+credits and clip files, the layout report and unsafe characters in the title, description and
+captions before the optional upload (private or scheduled by default).

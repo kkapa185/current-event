@@ -72,7 +72,8 @@ class _Chart(CardScene):
             sp = text.sprite(self.shot["subtitle"], st)
             sp.draw(cr, 112 * s, y, alpha=a)
             y += sp.h
-        source_note(cr, self.ctx, self.shot.get("source"), a)
+        if "source" not in self.shot.get("suppress", []):
+            source_note(cr, self.ctx, self.shot.get("source"), a)
         return y + 40 * s
 
 

@@ -122,6 +122,30 @@ BEAT_GAP_SECONDS = _float("BEAT_GAP_SECONDS", 0.30)
 CHAPTER_CARD_SECONDS = _float("CHAPTER_CARD_SECONDS", 2.4)
 FILM_GRAIN = _bool("FILM_GRAIN", True)
 
+# --- stock footage (B-roll) --------------------------------------------------------------------
+FOOTAGE_ENABLED = _bool("FOOTAGE_ENABLED", True)
+# Libraries tried in order; pexels/pixabay are skipped without a (free) key. Commons and NASA
+# need none. Hosts: api.pexels.com videos.pexels.com | pixabay.com cdn.pixabay.com |
+# commons.wikimedia.org upload.wikimedia.org | images-api.nasa.gov images-assets.nasa.gov
+FOOTAGE_PROVIDERS = _list("FOOTAGE_PROVIDERS", "pexels,pixabay,commons,nasa")
+PEXELS_API_KEY = _str("PEXELS_API_KEY", "")
+PIXABAY_API_KEY = _str("PIXABAY_API_KEY", "")
+# Licence classes a clip may have. Add cc-by-sa only if the finished video may itself be
+# released under CC BY-SA (share-alike applies to adaptations).
+FOOTAGE_LICENSES = _list("FOOTAGE_LICENSES", "pd,cc0,cc-by,ogl,pexels,pixabay")
+FOOTAGE_SHARE = _float("FOOTAGE_SHARE", -1.0)        # target share of the runtime (<0: the style's default)
+FOOTAGE_MAX_SHARE = _float("FOOTAGE_MAX_SHARE", 0.40)
+FOOTAGE_MIN_WIDTH = _int("FOOTAGE_MIN_WIDTH", 1280)
+FOOTAGE_MAX_MB = _int("FOOTAGE_MAX_MB", 300)          # largest file downloaded for one clip
+FOOTAGE_SCREEN = _int("FOOTAGE_SCREEN", 3)            # candidates screened (frames sampled) per request
+FOOTAGE_VERIFY = _bool("FOOTAGE_VERIFY", True)        # a vision model checks the sampled frames
+FOOTAGE_SEARCH_CACHE_DAYS = _int("FOOTAGE_SEARCH_CACHE_DAYS", 14)
+FOOTAGE_REUSE_DAYS = _int("FOOTAGE_REUSE_DAYS", 60)   # avoid clips used by videos in this window
+FOOTAGE_USER_AGENT = _str("FOOTAGE_USER_AGENT", "explainer-footage/0.1 (automated documentary pipeline)")
+# Wikimedia's robot policy wants automated clients to name a contact (URL or email); it is added
+# to the User-Agent of requests to Wikimedia hosts only. Without one, Commons refuses video files.
+WIKIMEDIA_CONTACT = _str("WIKIMEDIA_CONTACT", "https://github.com/kkapa185/current-event")
+
 # --- audio -----------------------------------------------------------------------------------
 TTS_BACKEND = _str("TTS_BACKEND", "kokoro")  # kokoro | command
 TTS_VOICE = _str("TTS_VOICE", "am_michael")

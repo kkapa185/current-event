@@ -6,10 +6,12 @@ from explainer.visuals.scenes.base import Ctx, Scene
 from explainer.visuals.scenes.cards import (ChapterScene, CompareScene, HeadlinesScene, ListScene,
                                             QuoteScene, StatScene, TextScene, TimelineScene, TitleScene)
 from explainer.visuals.scenes.charts import BarsScene, LineScene, WaffleScene
+from explainer.visuals.scenes.footage import FootageScene
 from explainer.visuals.scenes.map_scene import MapScene
 
 SCENES: dict[str, type[Scene]] = {
     "map": MapScene,
+    "footage": FootageScene,
     "title": TitleScene,
     "chapter": ChapterScene,
     "stat": StatScene,

@@ -17,6 +17,7 @@ _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 class AnthropicAPI(Provider):
     name = "anthropic"
     can_search = True
+    can_see = True
 
     def __init__(self) -> None:
         self._client = None
@@ -107,4 +108,19 @@ class AnthropicAPI(Provider):
             msg = self._create(system=system, messages=messages, max_tokens=64000, effort=effort, tools=tools)
         if msg.stop_reason == "pause_turn":
             raise ProviderError("research turn still paused after 8 resumes")
+        return extract_json(self._text_of(msg))
+
+    def vision_json(self, system: str, user: str, images: list, schema: dict, *,
+                    effort: str | None = None) -> Any:
+        import base64
+        content: list[dict] = []
+        for p in images:
+            ext = str(p).lower().rsplit(".", 1)[-1]
+            mt = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg")
+            with open(p, "rb") as fh:
+                content.append({"type": "image", "source": {"type": "base64", "media_type": mt,
+                                                            "data": base64.b64encode(fh.read()).decode()}})
+        content.append({"type": "text", "text": user})
+        msg = self._create(system=system, messages=[{"role": "user", "content": content}], max_tokens=8000,
+                           effort=effort, fmt={"type": "json_schema", "schema": strictify(schema)})
         return extract_json(self._text_of(msg))

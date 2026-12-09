@@ -83,8 +83,20 @@ class CardScene(Scene):
     def __init__(self, shot: dict, ctx: Ctx):
         super().__init__(shot, ctx)
         self.backdrop = Backdrop(ctx, shot.get("backdrop"))
+        from explainer.visuals.scenes.footage import clip_path
+        self.clip = clip_path(ctx, shot.get("backdrop_clip"))
 
     def bg(self, cr: cairo.Context, t: float) -> None:
+        if self.clip is not None:
+            # moving footage, blurred when it was cut, darkened here so the card reads on top
+            from explainer.visuals.scenes.footage import paint_clip
+            if paint_clip(cr, self.ctx, self.clip, t, zoom=1.0 + 0.03 * min(1.0, t / 8.0)):
+                dark = 0.62 if not self.theme.get("paper") else 0.35
+                fill = (0, 0, 0) if not self.theme.get("paper") else self.theme["bg"]
+                draw.rgb(cr, fill, dark)
+                cr.paint()
+                draw.vignette(cr, self.ctx.width, self.ctx.height, 0.45)
+                return
         if not self.backdrop.draw(cr, t):
             self.background(cr, t)
         else:
@@ -243,15 +255,17 @@ class QuoteScene(CardScene):
         b = ease.out_cubic(ease.progress(t, 0.6, 0.5))
         who = self.shot.get("who", "")
         meta = ", ".join(p for p in (self.shot.get("role"), self.shot.get("date")) if p)
-        st_w = self.style("font_body", 36, "bold", color=th["fg"])
-        st_m = self.style("font_body", 28, "medium", color=th["muted"])
+        room = int(W - x0 - 80 * s)
+        st_w = self.style("font_body", 36, "bold", color=th["fg"], max_width=room)
+        st_m = self.style("font_body", 28, "medium", color=th["muted"], max_width=room)
         yb = y0 + tht + 40 * s
         draw.rgb(cr, th["accent"], b)
         cr.rectangle(x0, yb, 60 * s * b, 5 * s)
         cr.fill()
-        text.sprite(who, st_w).draw(cr, x0, yb + 22 * s, alpha=b)
+        sw = text.sprite(who, st_w)
+        sw.draw(cr, x0, yb + 22 * s, alpha=b)
         if meta:
-            text.sprite(meta, st_m).draw(cr, x0, yb + 70 * s, alpha=b)
+            text.sprite(meta, st_m).draw(cr, x0, yb + 22 * s + sw.h + 14 * s, alpha=b)
 
 
 def _find_phrase(words: list[str], phrase: list[str]) -> set[int]:
@@ -307,9 +321,22 @@ class CompareScene(CardScene):
         sides = [self.shot.get("left", {}), self.shot.get("right", {})]
         cols = [th["accent"], th["palette"][1]]
         rows = max(len(sides[0].get("rows", [])), len(sides[1].get("rows", [])))
-        st_name = self.style("font_display", 76, "black", color=th["fg"], upper=True)
-        st_lab = self.style("font_body", 28, "semibold", color=th["muted"], upper=True, tracking=2 * s)
-        st_val = self.style("font_display", 64, "black", color=th["fg"])
+        # each side keeps to its own column: long names wrap (and shrink) instead of meeting in
+        # the middle; rows start under the taller name on both sides
+        col_w = int(W * 0.40)
+        names = []
+        for side in sides:
+            for size in (76, 62, 52):
+                st_name = self.style("font_display", size, "black", color=th["fg"], upper=True, max_width=col_w,
+                                     align="center", line_height=1.0)
+                sp = text.sprite(side.get("name", ""), st_name)
+                if sp.h <= 2.3 * size * s:
+                    break
+            names.append(sp)
+        name_h = max(sp.h for sp in names)
+        st_lab = self.style("font_body", 28, "semibold", color=th["muted"], upper=True, tracking=2 * s,
+                            max_width=col_w, align="center")
+        st_val = self.style("font_display", 64, "black", color=th["fg"], max_width=col_w, align="center")
         for k, side in enumerate(sides):
             a = ease.out_cubic(ease.progress(t, 0.1 + 0.25 * k, 0.5))
             cx = W * (0.28 if k == 0 else 0.72)
@@ -328,17 +355,18 @@ class CompareScene(CardScene):
                 cr.paint_with_alpha(a)
                 cr.restore()
                 y += fh + 20 * s
-            text.sprite(side.get("name", ""), st_name).draw(cr, cx, y, anchor="ct", alpha=a)
+            names[k].draw(cr, cx, y + (name_h - names[k].h) / 2, anchor="ct", alpha=a)
             draw.rgb(cr, cols[k], a)
-            cr.rectangle(cx - 90 * s, y + 96 * s, 180 * s, 6 * s)
+            cr.rectangle(cx - 90 * s, y + name_h + 16 * s, 180 * s, 6 * s)
             cr.fill()
-            y += 140 * s
+            y += name_h + 60 * s
             for r, row in enumerate(side.get("rows", [])):
                 at = float(row[2]) if len(row) > 2 else 0.8 + r * 0.55
                 b = ease.out_cubic(ease.progress(t, at, 0.45))
-                text.sprite(str(row[0]), st_lab).draw(cr, cx, y, anchor="ct", alpha=b)
-                text.sprite(str(row[1]), st_val).draw(cr, cx, y + 40 * s, anchor="ct", alpha=b)
-                y += (H * 0.66 - 140 * s) / max(rows, 1)
+                lab = text.sprite(str(row[0]), st_lab)
+                lab.draw(cr, cx, y, anchor="ct", alpha=b)
+                text.sprite(str(row[1]), st_val).draw(cr, cx, y + lab.h + 12 * s, anchor="ct", alpha=b)
+                y += (H * 0.84 - y) / max(rows - r, 1) if rows - r > 1 else 0
         draw.rgb(cr, th["fg"], 0.25)
         cr.rectangle(W / 2 - 1, H * 0.18, 2, H * 0.66)
         cr.fill()

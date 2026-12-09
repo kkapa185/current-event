@@ -138,10 +138,18 @@ def check_numbers(beat: dict, dossier: dict) -> list[str]:
 
 def _claims(script: dict, dossier: dict) -> dict:
     facts = {f["id"]: f for f in dossier["facts"]}
+    srcs = {x["id"]: x for x in dossier.get("sources", [])}
+
+    def publishers(f: dict) -> list[str]:
+        # who published each fact, so "according to Reuters" can be checked against it
+        return sorted({srcs[i].get("publisher") or srcs[i].get("domain", "") for i in f.get("source_ids", [])
+                       if i in srcs} - {""})
+
     beats_view = []
     for b in script["beats"]:
         cited = [{"id": i, "claim": facts[i]["claim"], "quote": facts[i].get("quote", ""),
-                  "as_of": facts[i].get("as_of", "")} for i in b.get("fact_ids", []) if i in facts]
+                  "as_of": facts[i].get("as_of", ""), "published_by": publishers(facts[i])}
+                 for i in b.get("fact_ids", []) if i in facts]
         beats_view.append({"beat_id": b["id"], "narration": b["narration"], "cited_facts": cited})
     out: dict[str, list] = {}
     for k in range(0, len(beats_view), 25):   # chunks keep each call focused

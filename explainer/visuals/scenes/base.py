@@ -85,7 +85,7 @@ class Scene:
 
     def caption(self, cr: cairo.Context, t: float, cap: dict | None, *, pos: str = "bl") -> None:
         """Black box with heavy caps and one highlighted word (RealLifeLore/PolyMatter)."""
-        if not cap or not cap.get("text"):
+        if not cap or not cap.get("text") or "caption" in self.shot.get("suppress", []):
             return
         start = float(cap.get("at", 0.3))
         a = ease.out_cubic(ease.progress(t, start, 0.35))
@@ -106,6 +106,11 @@ class Scene:
         total_h = len(lines) * (line_h + 2 * pad_y) + (len(lines) - 1) * gap
         y = (self.ctx.height - 90 * s - total_h) if pos == "bl" else 90 * s
         slide = (1 - a) * -40 * s
+        with text.tagged("caption"):
+            self._caption_lines(cr, lines, st_hl, st_norm, hl, x0, y, slide, a, pad_x, pad_y, gap, space, line_h)
+
+    def _caption_lines(self, cr, lines, st_hl, st_norm, hl, x0, y, slide, a, pad_x, pad_y, gap, space, line_h):
+        s, th = self.ctx.s, self.theme
         for line in lines:
             sprites = [text.sprite(w, st_hl if w.strip(".,!?") in hl else st_norm) for w in line]
             lw = sum(sp.w for sp in sprites) + space * (len(sprites) - 1)
@@ -142,8 +147,9 @@ def source_note(cr: cairo.Context, ctx: Ctx, note: str | None, alpha: float) -> 
     th = ctx.theme
     st = TextStyle(role=th["font_body"], size=int(19 * ctx.s), weight="medium",
                    color=th["fg"] if not th.get("paper") else th["muted"], shadow=0.6 if not th.get("paper") else 0)
-    sp = text.sprite(f"Source: {note}", st)
-    sp.draw(cr, 48 * ctx.s, ctx.height - 30 * ctx.s, alpha=alpha * 0.8, anchor="lb")
+    with text.tagged("source"):
+        sp = text.sprite(f"Source: {note}", st)
+        sp.draw(cr, 48 * ctx.s, ctx.height - 30 * ctx.s, alpha=alpha * 0.8, anchor="lb")
 
 
 def chapter_tag(cr: cairo.Context, ctx: Ctx, chapter: dict | None, alpha: float) -> None:
@@ -161,5 +167,6 @@ def chapter_tag(cr: cairo.Context, ctx: Ctx, chapter: dict | None, alpha: float)
     draw.rgb(cr, (0, 0, 0), 0.45 * alpha)
     draw.rounded_rect(cr, x - 12 * s, y - 8 * s, a.w + b.w + 40 * s, max(a.h, b.h) + 16 * s, 3 * s)
     cr.fill()
-    a.draw(cr, x, y, alpha=alpha)
-    b.draw(cr, x + a.w + 16 * s, y, alpha=alpha)
+    with text.tagged("chapter_tag"):
+        a.draw(cr, x, y, alpha=alpha)
+        b.draw(cr, x + a.w + 16 * s, y, alpha=alpha)

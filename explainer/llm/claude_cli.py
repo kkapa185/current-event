@@ -23,17 +23,19 @@ from explainer.llm.jsonutil import extract_json
 class ClaudeCLI(Provider):
     name = "claude_cli"
     can_search = True
+    can_see = True
 
     def available(self) -> bool:
         return shutil.which(config.CLAUDE_CLI_BIN) is not None
 
     def _run(self, system: str, user: str, *, tools: str = "", schema: dict | None = None,
-             effort: str | None = None, timeout: int | None = None) -> dict:
+             effort: str | None = None, timeout: int | None = None, files: list | None = None) -> dict:
         """One CLI call; if the subscription's usage window is exhausted and resets soon, wait
         for the reset and try again (unattended runs should not die on a quota window)."""
         for attempt in range(3):
             try:
-                return self._run_once(system, user, tools=tools, schema=schema, effort=effort, timeout=timeout)
+                return self._run_once(system, user, tools=tools, schema=schema, effort=effort, timeout=timeout,
+                                      files=files)
             except ProviderError as exc:
                 wait = _limit_wait_seconds(str(exc))
                 if wait is None or wait > config.CLAUDE_CLI_MAX_LIMIT_WAIT or attempt == 2:
@@ -43,7 +45,7 @@ class ClaudeCLI(Provider):
         raise ProviderError("unreachable")
 
     def _run_once(self, system: str, user: str, *, tools: str = "", schema: dict | None = None,
-                  effort: str | None = None, timeout: int | None = None) -> dict:
+                  effort: str | None = None, timeout: int | None = None, files: list | None = None) -> dict:
         cmd = [
             config.CLAUDE_CLI_BIN, "-p",
             "--output-format", "json",
@@ -62,6 +64,8 @@ class ClaudeCLI(Provider):
             cmd += ["--json-schema", json.dumps(schema)]
         # Run outside any project so no CLAUDE.md or project settings leak into the prompt.
         with tempfile.TemporaryDirectory(prefix="explainer_cli_") as cwd:
+            for f in files or []:
+                shutil.copy(str(f), os.path.join(cwd, os.path.basename(str(f))))
             try:
                 proc = subprocess.run(
                     cmd, input=user, capture_output=True, text=True, cwd=cwd,
@@ -97,6 +101,18 @@ class ClaudeCLI(Provider):
             "need with WebFetch. Finish with the JSON answer only."
         )
         data = self._run(system, user, tools="WebSearch,WebFetch", schema=schema, effort=effort)
+        if data.get("structured_output") is not None:
+            return data["structured_output"]
+        return extract_json(str(data.get("result", "")))
+
+
+    def vision_json(self, system: str, user: str, images: list, schema: dict, *,
+                    effort: str | None = None) -> Any:
+        names = [os.path.basename(str(p)) for p in images]
+        user = (f"{user}\n\nThe images are in the current directory: {', '.join(names)}. Open each one "
+                "with the Read tool and look at it before answering. Finish with the JSON answer only.")
+        data = self._run(system, user, tools="Read", schema=schema, effort=effort, files=list(images),
+                         timeout=600)
         if data.get("structured_output") is not None:
             return data["structured_output"]
         return extract_json(str(data.get("result", "")))

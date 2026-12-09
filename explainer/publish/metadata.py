@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from explainer import config, llm
+from explainer.visuals import text
 
 META_SCHEMA = {"type": "object", "properties": {
     "title": {"type": "string"}, "description": {"type": "string"},
@@ -44,14 +45,27 @@ def build(outline: dict, timeline: dict, dossier: dict, script: dict) -> dict:
         if s:
             date = f", {s['date']}" if s.get("date") else ""
             lines.append(f"- {s.get('publisher', '')}: {s.get('title', '')}{date} {s['url']}")
-    desc = (meta["description"].strip() + "\n\nChapters:\n" + "\n".join(chapters) + "\n\nSources:\n" +
-            "\n".join(lines[:60]) + f"\n\nNarration is synthetic (AI text-to-speech). Research, script and "
-            "visuals were produced by an automated pipeline and fact-checked against the sources above.")
-    if len(desc) > 4900:
-        desc = desc[:4900].rsplit("\n", 1)[0]
+    credits = [f"- {c.get('author') + ', ' if c.get('author') else ''}\"{c.get('title', '')[:80]}\", "
+               f"{c.get('library', '')}, {c.get('license', '')} {c.get('url', '')}".strip()
+               for c in timeline.get("footage_credits", [])]
+    foot = ("\n\nStock footage (illustrative, not of the events described):\n" + "\n".join(credits)) if credits else ""
+    tail = foot + (f"\n\nNarration is synthetic (AI text-to-speech). Research, script and "
+                   "visuals were produced by an automated pipeline and fact-checked against the sources above.")
+    head = meta["description"].strip() + "\n\nChapters:\n" + "\n".join(chapters) + "\n\nSources:\n"
+    # footage credits are licence attribution: the source list gives way first when space runs out
+    room = 4900 - len(head) - len(tail)
+    kept = []
+    for ln in lines[:60]:
+        if sum(len(x) + 1 for x in kept) + len(ln) + 1 > room:
+            break
+        kept.append(ln)
+    desc = text.clean(head + "\n".join(kept) + tail)
+    if len(desc) > 4990:
+        desc = desc[:4990].rsplit("\n", 1)[0]
+    title = text.clean(title)
     tags, total = [], 0
     for t in meta.get("tags", []):
-        t = t.strip().replace("<", "").replace(">", "")
+        t = text.clean(t).strip().replace("<", "").replace(">", "")
         if t and total + len(t) + 1 < 480:
             tags.append(t)
             total += len(t) + 1
@@ -80,9 +94,9 @@ def srt(words: list[list], out_path, max_chars: int = 42, max_secs: float = 5.5)
 
     out = []
     for i, c in enumerate(cues, 1):
-        words_ = [x[0] for x in c]
+        words_ = [w for w in (text.clean(x[0]).strip() for x in c) if w]
         line = " ".join(words_)
-        if len(line) > max_chars:
+        if len(line) > max_chars and len(words_) > 1:
             best = min(range(1, len(words_)), key=lambda k: abs(len(" ".join(words_[:k])) - len(line) / 2))
             line = " ".join(words_[:best]) + "\n" + " ".join(words_[best:])
         out.append(f"{i}\n{t(c[0][1])} --> {t(c[-1][2] + 0.15)}\n{line}\n")

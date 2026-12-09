@@ -3,8 +3,8 @@ folder and writes its own; the ledger (state.json) records what is done, so a cr
 interrupted run continues where it stopped (`explainer resume <run>`), and any stage can be
 redone (`--from script`).
 
-    discover -> research -> outline -> script -> factcheck -> tts -> plan -> music -> render
-             -> mix -> assemble -> package -> audit -> publish
+    discover -> research -> outline -> script -> factcheck -> tts -> plan -> footage -> layout
+             -> music -> render -> mix -> assemble -> package -> audit -> publish
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from pathlib import Path
 from explainer import config
 from explainer.run_state import RunDir, log, set_current
 
-STAGES = ["research", "outline", "script", "factcheck", "tts", "plan", "music", "render", "mix", "assemble",
-          "package", "audit", "publish"]
+STAGES = ["research", "outline", "script", "factcheck", "tts", "plan", "footage", "layout", "music", "render", "mix",
+          "assemble", "package", "audit", "publish"]
 
 
 class GateFailed(RuntimeError):
@@ -102,6 +102,30 @@ def stage_plan(run: RunDir) -> None:
     tl["run_dir"] = str(run.path)
     run.save("timeline", tl)
     log(f"plan: {len(tl['shots'])} shots over {tl['duration']:.0f}s; {len(tl['warnings'])} warnings")
+
+
+def stage_footage(run: RunDir) -> None:
+    """Find, check and cut the stock footage the plan asks for (footage/__init__.py)."""
+    from explainer import footage
+    tl = run.load("timeline")
+    if config.FOOTAGE_ENABLED and not run.state.get("no_footage"):
+        res = footage.resolve(tl, run.path, run.state["style"])
+        run.mark("footage", "running", **res)
+    else:
+        footage.strip(tl)
+    run.save("timeline", tl)
+
+
+def stage_layout(run: RunDir) -> None:
+    """Draw sample frames of every shot and make sure no text overlaps other text, leaves the
+    frame or contains a character the font cannot draw; fixes what it can (visuals/layout_check)."""
+    from explainer.visuals import layout_check
+    tl = run.load("timeline")
+    report = layout_check.check_and_fix(tl)
+    run.save("timeline", tl)
+    run.save("layout_report", report)
+    log(f"layout: {report['frames']} frames checked; {len(report['fixed'])} fixed; "
+        f"{len(report['remaining'])} problems left")
 
 
 def stage_music(run: RunDir) -> None:
@@ -207,8 +231,28 @@ def stage_audit(run: RunDir) -> None:
     meta = run.load("metadata", {})
     if not meta.get("title") or len(meta.get("title", "")) > 100:
         problems.append("bad title")
+    # every footage clip on screen is credited in the description (licence attribution)
+    desc = run.file("description.txt").read_text() if run.file("description.txt").exists() else ""
+    for c in tl.get("footage_credits", []):
+        if c.get("url") and c["url"] not in desc:
+            problems.append(f"footage credit missing from the description: {c['url']}")
+    for s in tl.get("shots", []):
+        for key in ("clip", "backdrop_clip"):
+            if s.get(key) and not (run.path / s[key]).exists():
+                problems.append(f"missing footage file {s[key]}")
+    # text: nothing the fonts cannot draw, no overlaps left by the layout stage
+    lay = run.load("layout_report", {}) or {}
+    if lay.get("remaining"):
+        problems.append(f"{len(lay['remaining'])} text layout problems (layout_report.json)")
+    from explainer.visuals import text as text_mod
+    for name, body in (("title", meta.get("title", "")), ("description", meta.get("description", "")),
+                       ("captions", run.file("captions.srt").read_text() if run.file("captions.srt").exists() else "")):
+        bad = text_mod.unsafe_chars(body)
+        if bad:
+            problems.append(f"undrawable characters in {name}: {sorted(set(bad))!r}")
     tl_warn = tl.get("warnings", [])
-    run.save("audit", {"duration": dur, "loudness": loud, "problems": problems, "planner_warnings": tl_warn})
+    run.save("audit", {"duration": dur, "loudness": loud, "problems": problems, "planner_warnings": tl_warn,
+                       "layout": {k: lay.get(k) for k in ("frames", "fixed", "remaining")}})
     if problems:
         raise GateFailed("audit: " + "; ".join(problems))
 
