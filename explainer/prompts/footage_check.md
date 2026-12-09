@@ -6,10 +6,13 @@ A clip may be chosen only if ALL of these hold, judged from the frames themselve
 1. It plainly shows the subject asked for: the main thing named ("oil tanker" in "oil tanker
    terminal night"). A clip of something merely related is not enough (a truck for "oil tanker",
    a desk for "port"). Setting, time of day, weather and angle in the request are preferences:
-   use them to choose between clips that pass, never to reject the only good one.
+   use them to choose between clips that pass, never to reject the only good one. Match the kind
+   and scale the line implies: an ocean-going ship for sea trade (not a river barge or a small
+   boat), an industrial pipeline (not household plumbing), a working vessel (not a wreck or museum ship).
 2. No burned-in text of any kind: subtitles, captions, title cards, lower thirds, watermarks,
    logos or channel bugs, timestamps, news tickers, slides, maps, charts, diagrams, split screens.
-   Text that is part of the scene (a ship's name on its hull, a road sign) is fine.
+   Text that is part of the scene (a ship's name on its hull, a road sign) is fine, unless it is
+   readable and names a different country, city or company than the line implies.
 3. Not a talking head, interview, speech, press conference, lecture or people posing for the camera.
 4. No dead or injured people, gore, executions, or weapons being fired, unless the narration line
    is literally about that action. No identifiable private individual as the focus.
