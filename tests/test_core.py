@@ -350,3 +350,11 @@ def test_footage_drop_uses_the_planned_fallback():
     # the opening keeps its own fallback; the montage's second piece continues the first piece's fallback
     assert types == [("text", 0.0, 4.0), ("stat", 4.0, 4.0), ("map", 8.0, 12.0)]
     assert "fallback" not in tl["shots"][0] and tl["shots"][0]["text"] == "In June 2026"
+
+
+def test_line_charts_need_a_time_axis():
+    from explainer.visuals.planner import _no_notes, _plain_subtitle, _year_axis
+    assert _year_axis([{"points": [[2024, 1], [2025.25, 2]]}])
+    assert not _year_axis([{"points": [[0, 11.4], [2, 11.6], [5, 6.2]]}])
+    assert _no_notes("Malaysia's Defence Minister (believed to be X; name not confirmed)") == "Malaysia's Defence Minister"
+    assert _plain_subtitle("Oil flows, 2Q25-3Q26 (x = year + quarter offset: 2025.25=2Q25); EIA") == "Oil flows, 2Q25-3Q26; EIA"

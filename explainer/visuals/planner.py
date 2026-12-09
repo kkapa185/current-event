@@ -352,6 +352,7 @@ class Planner:
 
     # -- resolution -----------------------------------------------------------------------
     def build(self, use_llm: bool = True, cached_direction: dict | None = None) -> dict:
+        self._ds_used: set[str] = set()
         lay = self.layout()
         directed = self.direct(lay, cached_direction) if use_llm else {}
         self.raw_direction = dict(getattr(self, "raw_direction", {}) or {})
@@ -631,6 +632,9 @@ class Planner:
             ds = self.datasets.get(str(s.get("dataset_id")))
             if not ds:
                 return None
+            used = self.__dict__.setdefault("_ds_used", set())
+            if str(s.get("dataset_id")) in used:
+                return None         # one chart per dataset: a repeat says nothing new
             out = {"type": typ, "title": ds.get("title", ""),
                    "subtitle": _plain_subtitle(ds.get("subtitle") or ds.get("unit_label", "")),
                    "unit": ds.get("unit", ""), "source": self._source_note(ds.get("source_ids", []))}
@@ -646,10 +650,11 @@ class Planner:
                 out["highlight"] = s.get("highlight") or ""
             else:
                 series = ds.get("series") or []
-                if not series:
-                    return None
+                if not series or not _year_axis(series):
+                    return None     # an x axis of indices ("month 0, 2, 5") means nothing on screen
                 out["series"] = [{"name": sr.get("name", ""), "points": sr["points"]} for sr in series[:3]]
                 out["annotations"] = ds.get("annotations", [])[:2]
+            used.add(str(s.get("dataset_id")))
             return self._common(s, out)
         return None
 
@@ -1094,6 +1099,15 @@ def _no_notes(s: str) -> str:
     not confirmed in retrieved text)" -> "Malaysia's Defence Minister"."""
     s = re.sub(rf"\s*[\(\[][^\)\]]*\b(?:{_NOTE_WORDS})\b[^\)\]]*[\)\]]", "", str(s or ""), flags=re.I)
     return re.sub(r"\s{2,}", " ", s).strip(" ,;")
+
+
+def _year_axis(series: list) -> bool:
+    """Line charts plot time: x values must be years (fractions for quarters or months)."""
+    try:
+        xs = [float(p[0]) for sr in series for p in sr.get("points", [])]
+    except (TypeError, ValueError, IndexError):
+        return False
+    return bool(xs) and all(1800 <= x <= 2100 for x in xs)
 
 
 def _plain_subtitle(sub: str) -> str:
