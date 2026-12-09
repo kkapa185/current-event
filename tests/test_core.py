@@ -358,3 +358,13 @@ def test_line_charts_need_a_time_axis():
     assert not _year_axis([{"points": [[0, 11.4], [2, 11.6], [5, 6.2]]}])
     assert _no_notes("Malaysia's Defence Minister (believed to be X; name not confirmed)") == "Malaysia's Defence Minister"
     assert _plain_subtitle("Oil flows, 2Q25-3Q26 (x = year + quarter offset: 2025.25=2Q25); EIA") == "Oil flows, 2Q25-3Q26; EIA"
+
+
+def test_footage_refuses_synthetic_clips_and_hides_keys():
+    from explainer.footage import Request, _eligible
+    from explainer.footage.providers import Candidate, redact
+    r = Request(shot=0, kind="shot", query="submarine", alt="", place="", narration="", need=4.0, key="k")
+    ok = dict(width=1920, height=1080, duration=12.0, license="Pixabay Content License")
+    assert _eligible(Candidate("pixabay", "1", "submarine, ocean", text="submarine, ocean", **ok), r, set())
+    assert not _eligible(Candidate("pixabay", "2", "ai generated, submarine", text="ai generated, submarine", **ok), r, set())
+    assert "abc" not in redact("error for url: https://pixabay.com/api/videos/?key=abc&q=x")

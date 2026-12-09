@@ -112,7 +112,12 @@ def user_agent(url: str) -> str:
 
 _HOST_LOCKS: dict[str, threading.Lock] = {}
 _HOST_LAST: dict[str, float] = {}
-_POLITE = {"commons.wikimedia.org": 1.0}      # seconds between requests (Wikimedia API etiquette)
+_POLITE = {"commons.wikimedia.org": 1.0, "pixabay.com": 0.7}   # seconds between API calls (Wikimedia etiquette; Pixabay allows 100/min)
+
+
+def redact(x) -> str:
+    """Error text without API keys (Pixabay's key is a URL parameter, and errors quote the URL)."""
+    return re.sub(r"((?:api_)?key=)[^&\s]+", r"\1***", str(x))
 
 
 def _get_json(url: str, params: dict | None = None, headers: dict | None = None, tries: int = 3) -> dict:
@@ -139,7 +144,7 @@ def _get_json_locked(host: str, url: str, params: dict | None, headers: dict | N
         except (requests.RequestException, ValueError) as exc:
             if k + 1 >= tries:
                 raise
-            log(f"footage: {url.split('/')[2]} request failed ({exc}); retrying")
+            log(f"footage: {url.split('/')[2]} request failed ({redact(exc)}); retrying")
             time.sleep(2 * (k + 1))
     return {}
 
