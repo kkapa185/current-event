@@ -389,3 +389,13 @@ def test_night_scenes_are_not_too_dark():
     night = np.full((90, 160), 0.04, np.float32)
     night[40:50, ::7] = 0.9                       # rows of lit windows
     assert too_dark(black) and too_dark(np.full((90, 160), 0.05, np.float32)) and not too_dark(night)
+
+
+def test_credit_title_cut_at_tag_or_word():
+    from explainer.publish.metadata import short_title
+    tags = "cargo ship, tanker, freighter, Bosphorus, Istanbul, motorboat, boat, waterway, marine"
+    assert short_title(tags) == "cargo ship, tanker, freighter, Bosphorus, Istanbul"
+    assert short_title("Short title") == "Short title"
+    long = "A very long descriptive title of a clip that goes on and on without any commas at all"
+    out = short_title(long)
+    assert out.endswith("...") and long.startswith(out[:-3]) and len(out) <= 63

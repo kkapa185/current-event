@@ -10,6 +10,20 @@ META_SCHEMA = {"type": "object", "properties": {
     "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["title", "description", "tags"]}
 
 
+
+def short_title(title, n=60) -> str:
+    """Shorten a credit title without cutting a word: stock libraries such as Pixabay have no titles,
+    only tag lists ("ship, tanker, port, ..."), so a tag list is cut after a whole tag."""
+    t = " ".join(str(title).split())
+    if len(t) <= n:
+        return t
+    cut = t[:n + 1]
+    i = cut.rfind(", ")
+    if i >= n // 3:
+        return cut[:i]
+    i = cut.rfind(" ")
+    return (cut[:i] if i > 0 else t[:n]).rstrip(",;:- ") + "..."
+
 def ts(seconds: float) -> str:
     s = int(seconds)
     h, m, sec = s // 3600, (s % 3600) // 60, s % 60
@@ -45,7 +59,7 @@ def build(outline: dict, timeline: dict, dossier: dict, script: dict) -> dict:
         if s:
             date = f", {s['date']}" if s.get("date") else ""
             lines.append(f"- {s.get('publisher', '')}: {s.get('title', '')}{date} {s['url']}")
-    credits = [f"- {c.get('author') + ', ' if c.get('author') else ''}\"{c.get('title', '')[:80]}\", "
+    credits = [f"- {c.get('author') + ', ' if c.get('author') else ''}\"{short_title(c.get('title', ''))}\", "
                f"{c.get('library', '')}, {c.get('license', '')} {c.get('url', '')}".strip()
                for c in timeline.get("footage_credits", [])]
     foot = ("\n\nStock footage (illustrative, not of the events described):\n" + "\n".join(credits)) if credits else ""
