@@ -12,6 +12,8 @@ on screen as {{purpose}}. Answer ok = true only if EVERY frame:
   ship's name on its hull, is fine);
 - shows no presenter, interview, speech, press conference or people posing for the camera;
 - shows no dead or injured people, gore or weapons being fired;
+- is real camera footage, not animation, CGI, a 3D render or AI-generated imagery (impossibly
+  clean surfaces, a camera where none could be, fake-looking water or smoke);
 - would not mislead a viewer while the narration line is spoken (it does not plainly show a
   different country, event or era than the line implies).
 Otherwise ok = false. Give a one-sentence reason.

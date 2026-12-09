@@ -18,6 +18,9 @@ A clip may be chosen only if ALL of these hold, judged from the frames themselve
    not black-and-white or obviously decades-old film for a present-day statement (unless the line
    is about that past).
 6. It is usable footage: in focus, reasonably exposed, not extremely shaky, landscape.
+7. It is real camera footage: not animation, CGI, a 3D render, a video game or AI-generated
+   imagery. Tell-tale signs: impossibly clean or glossy surfaces, a camera where none could be
+   (a submarine filmed underwater from beside it), smooth fake water or smoke, toy-like vehicles.
 
 Among the clips that pass, prefer modern, high-resolution, steady shots with motion (aerial, slow
 pans, tracking shots, timelapses) that a viewer would read in one glance.
