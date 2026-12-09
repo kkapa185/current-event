@@ -100,6 +100,7 @@ def stage_plan(run: RunDir) -> None:
     old = run.load("timeline") or {}
     tl = p.build(use_llm=not run.state.get("no_llm_visuals"), cached_direction=old.get("direction"))
     tl["run_dir"] = str(run.path)
+    run.save("timeline_plan", tl)       # as planned: footage and layout start from this copy
     run.save("timeline", tl)
     log(f"plan: {len(tl['shots'])} shots over {tl['duration']:.0f}s; {len(tl['warnings'])} warnings")
 
@@ -107,7 +108,9 @@ def stage_plan(run: RunDir) -> None:
 def stage_footage(run: RunDir) -> None:
     """Find, check and cut the stock footage the plan asks for (footage/__init__.py)."""
     from explainer import footage
-    tl = run.load("timeline")
+    # start from the plan, not from an earlier footage/layout pass: those replace shots in place,
+    # so `resume --from footage` (e.g. after adding a footage library) gets every request again
+    tl = run.load("timeline_plan", None) or run.load("timeline")
     if config.FOOTAGE_ENABLED and not run.state.get("no_footage"):
         res = footage.resolve(tl, run.path, run.state["style"])
         run.mark("footage", "running", **res)

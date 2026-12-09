@@ -223,6 +223,11 @@ class MapScene(Scene):
         self._measures(cr, o, t)
         self._arrows(cr, o, t)
         placed: list = []
+        if self.theme.get("hud"):       # labels keep clear of the coordinate readout and the tick ruler
+            hs = self._hud_sprite(cam)
+            W = self.ctx.width
+            placed.append((W - 48 * s - hs.w - 8 * s, 32 * s, hs.w + 16 * s, hs.h + 16 * s))
+            placed.append((W * 0.2 - 6 * s, 16 * s, W * 0.6 + 12 * s, 22 * s))
         pin_labels = self._pins(cr, o, t)
         self._labels(cr, o, t, active, placed)
         self._pin_labels(cr, pin_labels, placed)
@@ -747,12 +752,15 @@ class MapScene(Scene):
                     sp.draw(cr, x, y + dy * sp.h, anchor="cm", alpha=a, scale=0.94 + 0.06 * a)
                     break
 
-    def _hud(self, cr, cam: geo.Camera) -> None:
-        s, W = self.ctx.s, self.ctx.width
-        st = TextStyle(role="mono", size=int(17 * s), weight="medium", color=self.theme["fg"])
+    def _hud_sprite(self, cam: geo.Camera):
+        st = TextStyle(role="mono", size=int(17 * self.ctx.s), weight="medium", color=self.theme["fg"])
         lat = f"{abs(cam.lat):.4f}°{'N' if cam.lat >= 0 else 'S'}"
         lon = f"{abs(cam.lon):.4f}°{'E' if cam.lon >= 0 else 'W'}"
-        text.sprite(f"{lat}  {lon}", st).draw(cr, W - 48 * s, 40 * s, anchor="rt", alpha=0.75)
+        return text.sprite(f"{lat}  {lon}", st)
+
+    def _hud(self, cr, cam: geo.Camera) -> None:
+        s, W = self.ctx.s, self.ctx.width
+        self._hud_sprite(cam).draw(cr, W - 48 * s, 40 * s, anchor="rt", alpha=0.75)
         cr.set_line_width(1)
         draw.rgb(cr, self.theme["fg"], 0.35)
         for i in range(0, 41):

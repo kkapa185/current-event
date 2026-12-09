@@ -321,3 +321,12 @@ def test_factcheck_narrows_down_after_the_first_round(monkeypatch):
     factcheck._edit(out, {"b001": ["CRITIC (should_fix): p -> s"], "b002": ["UNSUPPORTED: x"]}, dossier, strict=True)
     ed = [c[1] for c in calls if c[0] == "editor"][0]
     assert [b["id"] for b in ed["beats"]] == ["b002"] and ed["mode"].startswith("STRICT")
+
+
+def test_footage_short_query_keeps_the_subject():
+    from explainer.footage import Request, _queries, subject
+    assert subject("oil tanker at sea night") == ["oil", "tanker"]
+    assert subject("tanker in narrow strait") == ["tanker"]
+    r = Request(shot=0, kind="shot", query="oil tanker at sea night", alt="tanker ship", place="", narration="",
+                need=4.0, key="k")
+    assert _queries(r) == ["oil tanker at sea night", "tanker ship", "oil tanker"]

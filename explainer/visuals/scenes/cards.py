@@ -117,7 +117,8 @@ class TitleScene(CardScene):
         sp.draw(cr, W / 2, H / 2 - 10 * s + (1 - a) * 30 * s, anchor="cm", alpha=a, scale=1.0 + 0.02 * t / max(self.duration, 1))
         if self.shot.get("subtitle"):
             b = ease.out_cubic(ease.progress(t, 0.6, 0.6))
-            st2 = self.style("font_body", 36, "medium", color=self.theme["muted"], align="center")
+            st2 = self.style("font_body", 36, "medium", color=self.theme["muted"], align="center",
+                             max_width=int(W * 0.66), line_height=1.2)
             text.sprite(self.shot["subtitle"], st2).draw(cr, W / 2, H / 2 + sp.h / 2 + 30 * s, anchor="ct", alpha=b)
         w = (W * 0.18) * ease.out_cubic(ease.progress(t, 0.4, 0.7))
         draw.rgb(cr, self.theme["accent"])

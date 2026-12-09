@@ -181,13 +181,22 @@ def strip(tl: dict) -> None:
 
 
 # --------------------------------------------------------------------------------------------
+_PREP = re.compile(r"\b(at|in|on|of|under|over|near|through|from|with|during|by|across|along|into|off)\b")
+
+
+def subject(query: str) -> list[str]:
+    """The thing to be seen: content words before the first preposition, at most two
+    ("oil tanker at sea night" -> oil, tanker; "container ships busy strait" -> container, ship)."""
+    return _tokens(_PREP.split(query.lower(), 1)[0])[:2] or _tokens(query)[:2]
+
+
 def _queries(r: Request) -> list[str]:
     qs = [r.query]
     if r.alt and r.alt.lower() != r.query.lower():
         qs.append(r.alt)
-    words = _tokens(r.query)
-    if len(words) > 2:
-        qs.append(" ".join(words[:2]) if len(words[0]) > 3 else " ".join(words[-2:]))
+    short = " ".join(subject(r.query))
+    if short and all(short != " ".join(_tokens(q)) for q in qs):
+        qs.append(short)        # a broader search that still names the subject, never only its setting
     return qs
 
 
@@ -255,7 +264,9 @@ def _find(r: Request, provs, used: set[str], recent: set[str], out_dir: Path, st
         cands = [c for c in _gather(q, provs) if c.key not in seen and _eligible(c, r, used)]
         seen |= {c.key for c in cands}
         ranked = sorted(cands, key=lambda c: -(score(c, q, r.place, r.narration) - (1.0 if c.key in recent else 0.0)))
-        ranked = [c for c in ranked if score(c, q, r.place, r.narration) >= 1.0]
+        subj = set(subject(q))
+        ranked = [c for c in ranked if score(c, q, r.place, r.narration) >= 1.0
+                  and subj & set(_tokens(f"{c.title} {c.text}"))]
         screened = []
         for c in ranked:
             if len(screened) >= config.FOOTAGE_SCREEN:
@@ -280,7 +291,9 @@ def _clip_cache(c: Candidate) -> Path:
 
 
 _BLOCKED: set[str] = set()      # hosts that refused this client for the rest of the run
+_REFUSED: dict[str, int] = {}   # consecutive refusals per host
 _LAST_GET: dict[str, float] = {}
+REFUSALS_BEFORE_GIVING_UP = 3
 
 
 def _host(url: str) -> str:
@@ -292,39 +305,55 @@ def _download(url: str, dest: Path) -> Path | None:
         return dest
     import requests
     host = _host(url)
-    if host in _BLOCKED:
-        return None
-    # one request at a time per host, at most one a second (Wikimedia's robot policy asks this)
-    wait = 1.0 - (time.time() - _LAST_GET.get(host, 0.0))
-    if wait > 0:
-        time.sleep(wait)
-    _LAST_GET[host] = time.time()
-    try:
-        with requests.get(url, stream=True, timeout=60, headers={"User-Agent": providers.user_agent(url)}) as r:
-            if r.status_code in (403, 429):
-                _BLOCKED.add(host)
-                hint = (" Wikimedia asks automated clients to name a contact (WIKIMEDIA_CONTACT: a URL or "
-                        "an email address)." if "wikimedia" in host and not config.WIKIMEDIA_CONTACT else "")
-                log(f"footage: {host} refused downloads ({r.status_code}); not asking it again in this run.{hint}")
-                return None
-            r.raise_for_status()
-            size = int(r.headers.get("content-length") or 0)
-            if size > config.FOOTAGE_MAX_MB * 1e6:
-                return None
-            tmp = dest.with_suffix(dest.suffix + ".part")
-            got = 0
-            with tmp.open("wb") as fh:
-                for chunk in r.iter_content(1 << 20):
-                    got += len(chunk)
-                    if got > config.FOOTAGE_MAX_MB * 1e6:
-                        tmp.unlink(missing_ok=True)
-                        return None
-                    fh.write(chunk)
-        tmp.replace(dest)
-        return dest
-    except Exception as exc:  # noqa: BLE001
-        log(f"footage: download failed ({url.split('/')[2]}): {exc}")
-        return None
+    for attempt in range(2):
+        if host in _BLOCKED:
+            return None
+        # one request at a time per host, at most one a second (Wikimedia's robot policy asks this)
+        wait = 1.0 - (time.time() - _LAST_GET.get(host, 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        _LAST_GET[host] = time.time()
+        try:
+            with requests.get(url, stream=True, timeout=60, headers={"User-Agent": providers.user_agent(url)}) as r:
+                if r.status_code in (403, 429):
+                    if attempt == 0 and r.status_code == 429:
+                        # a rate limit: wait as long as the server asks (within reason), then once more
+                        try:
+                            pause = float(r.headers.get("retry-after") or 10)
+                        except ValueError:
+                            pause = 10.0
+                        time.sleep(min(max(pause, 1.0), 30.0))
+                        continue
+                    _REFUSED[host] = _REFUSED.get(host, 0) + 1
+                    if _REFUSED[host] >= REFUSALS_BEFORE_GIVING_UP:
+                        _BLOCKED.add(host)
+                        hint = (" Wikimedia asks automated clients to name a contact (WIKIMEDIA_CONTACT: a URL "
+                                "or an email address)." if "wikimedia" in host and not config.WIKIMEDIA_CONTACT
+                                else " Its limit may be per IP address: a shared or cloud address can be "
+                                     "throttled by other clients' traffic.")
+                        log(f"footage: {host} refused {_REFUSED[host]} downloads in a row ({r.status_code}); "
+                            f"not asking it again in this run.{hint}")
+                    return None
+                r.raise_for_status()
+                _REFUSED[host] = 0
+                size = int(r.headers.get("content-length") or 0)
+                if size > config.FOOTAGE_MAX_MB * 1e6:
+                    return None
+                tmp = dest.with_suffix(dest.suffix + ".part")
+                got = 0
+                with tmp.open("wb") as fh:
+                    for chunk in r.iter_content(1 << 20):
+                        got += len(chunk)
+                        if got > config.FOOTAGE_MAX_MB * 1e6:
+                            tmp.unlink(missing_ok=True)
+                            return None
+                        fh.write(chunk)
+            tmp.replace(dest)
+            return dest
+        except Exception as exc:  # noqa: BLE001
+            log(f"footage: download failed ({host}): {exc}")
+            return None
+    return None
 
 
 def probe(path: Path) -> tuple[float, int, int]:

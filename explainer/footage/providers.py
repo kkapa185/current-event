@@ -278,7 +278,7 @@ def _seconds(s: str) -> float:
 
 class Pexels:
     name = "pexels"
-    API = "https://api.pexels.com/videos/search"
+    API = "https://api.pexels.com/v1/videos/search"
 
     def available(self) -> bool:
         return bool(config.PEXELS_API_KEY)
