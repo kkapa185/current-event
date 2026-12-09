@@ -3,7 +3,10 @@ last look before it goes into the video.
 
 The image shows four frames, left to right in time order, from the exact stretch that will be
 on screen as {{purpose}}. Answer ok = true only if EVERY frame:
-- shows the subject asked for, or the same scene continuing (a slow pan, a different angle);
+- shows the subject asked for, or the same scene continuing (a slow pan, a different angle). The
+  subject is the main thing named ("oil tanker" in "oil tanker terminal night"); setting, time of
+  day, weather and angle in the request are preferences, not requirements: a tanker at sea by day
+  is fine for that request. Judge by what the narration line needs;
 - has no burned-in text: subtitles, captions, title cards, lower thirds, watermarks, logos or
   channel bugs, timestamps, slides, maps or diagrams (text that is part of the scene, such as a
   ship's name on its hull, is fine);
