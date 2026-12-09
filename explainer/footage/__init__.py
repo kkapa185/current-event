@@ -606,6 +606,7 @@ def _drop(tl: dict, r: Request) -> None:
     prev = tl["shots"][r.shot - 1] if r.shot > 0 else {}
     if fb and shot.get("part", 0) and prev.get("from_footage") == fb.get("from_footage"):
         fb = None       # the montage's earlier piece already fell back: it simply continues
+    if fb:
         fb = dict(fb)
         fb.update(keep)
         tl["shots"][r.shot] = fb
@@ -620,8 +621,8 @@ def _finish(tl: dict) -> None:
         if s.get("type") == "_merge" and out:
             out[-1]["duration"] = round(float(s["start"]) + float(s["duration"]) - float(out[-1]["start"]), 3)
             continue
-        if s.get("type") == "_merge":
-            s = {"type": "title", "text": "", "start": s["start"], "duration": s["duration"]}
+        if s.get("type") == "_merge":       # nothing before it to extend (planned shots carry a fallback)
+            s = {"type": "title", "text": str(tl.get("title", "")), "start": s["start"], "duration": s["duration"]}
         s.pop("fallback", None)
         out.append(s)
     tl["shots"] = out

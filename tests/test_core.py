@@ -330,3 +330,23 @@ def test_footage_short_query_keeps_the_subject():
     r = Request(shot=0, kind="shot", query="oil tanker at sea night", alt="tanker ship", place="", narration="",
                 need=4.0, key="k")
     assert _queries(r) == ["oil tanker at sea night", "tanker ship", "oil tanker"]
+
+
+def test_footage_drop_uses_the_planned_fallback():
+    from explainer.footage import Request, _drop, _finish
+    fb = {"type": "text", "text": "In June 2026", "word_times": [0.2], "from_footage": "b1|q"}
+    tl = {"shots": [
+        {"type": "footage", "query": "q", "start": 0.0, "duration": 4.0, "beat_id": "b1", "fallback": fb},
+        {"type": "stat", "value": "41%", "start": 4.0, "duration": 4.0},
+        {"type": "footage", "query": "q2", "start": 8.0, "duration": 6.0, "beat_id": "b2", "part": 0,
+         "fallback": {"type": "map", "from_footage": "b2|q2"}},
+        {"type": "footage", "query": "q2", "start": 14.0, "duration": 6.0, "beat_id": "b2", "part": 1,
+         "fallback": {"type": "map", "from_footage": "b2|q2"}},
+    ]}
+    for i in (0, 2, 3):
+        _drop(tl, Request(shot=i, kind="shot", query="q", alt="", place="", narration="", need=4.0, key=str(i)))
+    _finish(tl)
+    types = [(s["type"], s["start"], s["duration"]) for s in tl["shots"]]
+    # the opening keeps its own fallback; the montage's second piece continues the first piece's fallback
+    assert types == [("text", 0.0, 4.0), ("stat", 4.0, 4.0), ("map", 8.0, 12.0)]
+    assert "fallback" not in tl["shots"][0] and tl["shots"][0]["text"] == "In June 2026"

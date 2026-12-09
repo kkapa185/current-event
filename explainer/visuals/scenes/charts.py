@@ -40,6 +40,15 @@ def compact(v: float, unit: str = "") -> str:
     return s + unit
 
 
+def x_label(v: float, quarters: bool = False) -> str:
+    """Axis label for an x value: 2025 -> '2025'; with quarterly data encoded as year + (q-1)/4,
+    2025.25 -> "Q2 '25"."""
+    if quarters:
+        y = int(v // 1)
+        return f"Q{int(round((v - y) * 4)) + 1} '{y % 100:02d}"
+    return str(int(v)) if float(v) == int(float(v)) else f"{v:g}"
+
+
 def split_unit(unit: str) -> tuple[str, str]:
     """('% of basin area') -> ('%', 'of basin area'): a short unit for every value label and the
     rest as one note, so labels stay short ("79%", "35K cusecs", "$4.2B")."""
@@ -154,14 +163,17 @@ class LineScene(_Chart):
         series = [sr for sr in self.shot.get("series", []) if len(sr.get("points", [])) >= 2]
         if not series:
             return
-        unit = self.shot.get("unit", "")
+        unit, note = split_unit(self.shot.get("unit", ""))     # short unit on labels, the rest once
+        sub = str(self.shot.get("subtitle", "")).lower()
+        if note and all(w in sub for w in note.lower().split()[-2:]):
+            note = ""                               # the subtitle already says it
         xs = [float(p[0]) for sr in series for p in sr["points"]]
         ys = [float(p[1]) for sr in series for p in sr["points"]]
         x_lo, x_hi = min(xs), max(xs)
         y_lo = min(0.0, min(ys)) if self.shot.get("zero", True) else min(ys)
         ticks = nice_ticks(y_lo, max(ys) * 1.05)
         y_lo, y_hi = ticks[0], ticks[-1]
-        L, R, T, B = 200 * s, W - 300 * s, max(240 * s, head + 10 * s), H - 150 * s
+        L, R, T, B = 200 * s, W - 300 * s, max(240 * s, head + (44 if note else 10) * s), H - 150 * s
 
         def px(x, y):
             return (L + (x - x_lo) / max(x_hi - x_lo, 1e-9) * (R - L),
@@ -169,6 +181,9 @@ class LineScene(_Chart):
 
         a = ease.out_cubic(ease.progress(t, 0.1, 0.5))
         st_t = self.style("font_body", 26, "semibold", color=th["muted"])
+        if note:
+            st_n = self.style("font_body", 24, "medium", color=th["muted"], max_width=int(R - L))
+            text.sprite(note, st_n).draw(cr, L, T - 18 * s, anchor="lb", alpha=a)
         cr.set_line_width(1.2 * s)
         for v in ticks:
             _, y = px(x_lo, v)
@@ -177,15 +192,26 @@ class LineScene(_Chart):
             cr.line_to(R, y)
             cr.stroke()
             text.sprite(compact(v, unit), st_t).draw(cr, L - 18 * s, y, anchor="rm", alpha=a)
-        # x labels: first, last and a few between
-        xt = sorted({p[0] for sr in series for p in sr["points"]})
+        # x labels: first, last and a few between, never touching each other
+        xt = sorted({float(p[0]) for sr in series for p in sr["points"]})
         step = max(1, len(xt) // 6)
+        quarters = all(1900 <= v <= 2100 for v in xt) and any(v != int(v) for v in xt) and \
+            all(abs(v * 4 - round(v * 4)) < 1e-6 for v in xt)
+        labs = []
         for i, xv in enumerate(xt):
             if i % step and i != len(xt) - 1:
                 continue
-            x, _ = px(float(xv), y_lo)
-            lab = str(int(xv)) if float(xv) == int(float(xv)) else str(xv)
-            text.sprite(lab, st_t).draw(cr, x, B + 16 * s, anchor="ct", alpha=a)
+            sp = text.sprite(x_label(xv, quarters), st_t)
+            labs.append((px(xv, y_lo)[0], sp))
+        kept: list = []
+        for j, (x, sp) in enumerate(labs):
+            if kept and x - sp.w / 2 < kept[-1][0] + kept[-1][1].w / 2 + 20 * s:
+                if j < len(labs) - 1 or len(kept) < 2:
+                    continue
+                kept.pop()              # the last value matters more than the one before it
+            kept.append((x, sp))
+        for x, sp in kept:
+            sp.draw(cr, x, B + 16 * s, anchor="ct", alpha=a)
         start = float(self.shot.get("at", 0.4))
         dur = float(self.shot.get("draw_seconds", max(1.5, min(4.0, self.duration * 0.55))))
         k = ease.in_out_sine(ease.progress(t, start, dur))

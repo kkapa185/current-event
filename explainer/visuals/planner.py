@@ -572,8 +572,8 @@ class Planner:
             hl = s.get("highlight") or ""
             if hl and hl.lower() not in q["text"].lower():
                 hl = ""
-            return self._common(s, {"type": "quote", "text": q["text"], "who": q.get("who", ""),
-                                    "role": q.get("role", ""), "date": q.get("date", ""), "highlight": hl,
+            return self._common(s, {"type": "quote", "text": q["text"], "who": _no_notes(q.get("who", "")),
+                                    "role": _no_notes(q.get("role", "")), "date": q.get("date", ""), "highlight": hl,
                                     "source": self._source_note(q.get("source_ids") or [q.get("source_id")])})
         if typ == "list":
             items = [str(x) for x in (s.get("items") or []) if str(x).strip()][:6]
@@ -631,7 +631,8 @@ class Planner:
             ds = self.datasets.get(str(s.get("dataset_id")))
             if not ds:
                 return None
-            out = {"type": typ, "title": ds.get("title", ""), "subtitle": ds.get("subtitle") or ds.get("unit_label", ""),
+            out = {"type": typ, "title": ds.get("title", ""),
+                   "subtitle": _plain_subtitle(ds.get("subtitle") or ds.get("unit_label", "")),
                    "unit": ds.get("unit", ""), "source": self._source_note(ds.get("source_ids", []))}
             if typ == "bars":
                 items = ds.get("items") or []
@@ -1082,6 +1083,25 @@ class Planner:
                 secs.append({"start": last, "end": it["start"], "energy": energy, "kind": "body"})
                 secs.append({"start": it["start"], "end": it["start"] + it["duration"], "energy": 0.4, "kind": "outro"})
         return secs
+
+
+_NOTE_WORDS = r"believed|not confirmed|unconfirmed|unverified|unclear|uncertain|possibly|probably|presumably|" \
+              r"likely|retrieved|according to the dossier|name not|not named|unnamed in|identity"
+
+
+def _no_notes(s: str) -> str:
+    """Research notes are not for the screen: "Malaysia's Defence Minister (believed to be X; name
+    not confirmed in retrieved text)" -> "Malaysia's Defence Minister"."""
+    s = re.sub(rf"\s*[\(\[][^\)\]]*\b(?:{_NOTE_WORDS})\b[^\)\]]*[\)\]]", "", str(s or ""), flags=re.I)
+    return re.sub(r"\s{2,}", " ", s).strip(" ,;")
+
+
+def _plain_subtitle(sub: str) -> str:
+    """Drop notes about how the data is encoded ("(x = year + quarter offset: 2025.25=2Q25 ...)"):
+    the axis labels say it for the viewer."""
+    sub = re.sub(r"\s*\((?:x|y)\s*=[^)]*\)", "", str(sub or ""))
+    sub = re.sub(r"\s*\([^)]*\b\d{4}\.\d+\s*=[^)]*\)", "", sub)
+    return re.sub(r"\s+([;,.])", r"\1", sub).strip(" ;,")
 
 
 def back_to_map(m: dict, cam: geo.Camera, start: float, dur: float, W: int) -> dict:
