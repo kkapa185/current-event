@@ -215,7 +215,7 @@ def _tokens(s: str) -> list[str]:
     for w in re.findall(r"[a-z0-9]+", (s or "").lower()):
         if w in STOP or len(w) < 3:
             continue
-        out.append(w[:-1] if w.endswith("s") and len(w) > 4 and not w.endswith("ss") else w)
+        out.append(w[:-1] if w.endswith("s") and len(w) > 3 and not w.endswith(("ss", "us", "is")) else w)
     return out
 
 
@@ -270,9 +270,9 @@ def _find(r: Request, provs, used: set[str], recent: set[str], out_dir: Path, st
         cands = [c for c in _gather(q, provs) if c.key not in seen and _eligible(c, r, used)]
         seen |= {c.key for c in cands}
         ranked = sorted(cands, key=lambda c: -(score(c, q, r.place, r.narration) - (1.0 if c.key in recent else 0.0)))
-        subj = set(subject(q))
+        subj = set(subject(q))      # every word of it: "oil tanker" must not match olive oil
         ranked = [c for c in ranked if score(c, q, r.place, r.narration) >= 1.0
-                  and subj & set(_tokens(f"{c.title} {c.text}"))]
+                  and subj <= set(_tokens(f"{c.title} {c.text}"))]
         screened = []
         for c in ranked:
             if len(screened) >= config.FOOTAGE_SCREEN:
