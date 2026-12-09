@@ -22,6 +22,8 @@ Rules:
 - Stay within each beat's max_words. The video has a fixed length, so make room for an
   attribution by cutting a lesser detail. Prefer the shortest sentence that is true.
 
+Mode: {{mode}}
+
 === USER ===
 Beats to fix (with problems, neighbours and cited facts):
 {{beats}}

@@ -17,7 +17,14 @@ Round loop (at most FACTCHECK_MAX_ROUNDS):
 5. Editor (LLM): rewrites only the failing beats, using only dossier facts; unsupported claims
    are cut or hedged with the publisher the fact actually comes from, never "fixed" with new
    names, quotes, critics or analysts.
-The script passes when a round finds nothing blocking. The report is saved with the run."""
+The script passes when a round finds nothing blocking. The report is saved with the run.
+
+Convergence: an edit can bring new problems (a rewritten sentence is a new claim), so later
+rounds narrow down instead of starting over. Claims are re-checked only for beats whose text or
+cited facts changed; after the first full review the critic looks only at changed beats and their
+neighbours (an unchanged beat already passed it); and from round 3 the editor gets only the
+blocking problems and may not lengthen a beat beyond room for an attribution, so it fixes by
+cutting, softening or attributing rather than adding new material."""
 
 from __future__ import annotations
 
@@ -189,6 +196,23 @@ def _corroborate(claims: list[dict], dossier: dict, topic: str) -> dict:
     return out
 
 
+BLOCKING = ("NUMBER", "UNSUPPORTED", "CONTRADICTED", "CORRECTION", "UNCORROBORATED", "CRITIC (blocking)")
+STRICT_FROM_ROUND = 3
+
+
+def _sig(b: dict) -> tuple:
+    return b["narration"], tuple(sorted(b.get("fact_ids", [])))
+
+
+def _near(script: dict, ids: set) -> set:
+    order = [b["id"] for b in script["beats"]]
+    out = set()
+    for k, i in enumerate(order):
+        if i in ids:
+            out.update(order[max(0, k - 1):k + 2])
+    return out
+
+
 def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | None = None,
         on_round=None) -> tuple[dict, dict]:
     """Check -> edit -> check ... `prior` is the report of an earlier attempt that ended on a
@@ -197,16 +221,30 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
     dossier_mod.annotate(dossier)           # older dossiers: quotes/views/events become facts
     report = {"rounds": list((prior or {}).get("rounds", []))}
     first = len(report["rounds"]) + 1
+    # keyed by text, not id: an edit that cuts or splits a beat renumbers the ones after it
+    checked: dict[tuple, list] = {}         # (narration, fact ids) -> claims found last time
+    critic_saw: set[str] | None = None      # narrations the critic has already reviewed
     if prior and report["rounds"]:
-        pending = report["rounds"][-1].get("problems") or {}
+        last = report["rounds"][-1]
+        for b in script["beats"]:           # the checkpointed script is the one last round checked
+            if b["id"] in (last.get("claims") or {}):
+                checked[_sig(b)] = last["claims"][b["id"]]
+        critic_saw = {b["narration"] for b in script["beats"]}
+        pending = last.get("problems") or {}
         if pending:
             log(f"factcheck: continuing attempt; editing {len(pending)} beats flagged last time")
-            script = _edit(script, pending, dossier)
+            script = _edit(script, pending, dossier, strict=first >= STRICT_FROM_ROUND)
     src = {s["id"]: s for s in dossier["sources"]}
     for rnd in range(first, first + config.FACTCHECK_MAX_ROUNDS):
         log(f"factcheck: round {rnd}")
         problems: dict[str, list[str]] = {}
-        claims = _claims(script, dossier)
+        todo = {"beats": [b for b in script["beats"] if _sig(b) not in checked]}
+        if len(todo["beats"]) < len(script["beats"]):
+            log(f"factcheck: re-checking claims in {len(todo['beats'])} changed beats")
+        fresh = _claims(todo, dossier) if todo["beats"] else {}
+        redo = {b["id"] for b in todo["beats"]}
+        claims = {b["id"]: fresh.get(b["id"], []) if b["id"] in redo else checked[_sig(b)]
+                  for b in script["beats"]}
         thin = []
         facts = {f["id"]: f for f in dossier["facts"]}
         for b in script["beats"]:
@@ -258,20 +296,33 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
                         f"UNCORROBORATED: '{t['claim']}' has only {t['current_sources']} as publishers; "
                         "hedge it with attribution (\"according to ...\") or cut it")
             dossier_mod.annotate(dossier)
-        # whole-script critique
-        try:
-            crit = llm.json("critic", CRITIC_SCHEMA, effort="high", topic=topic,
-                            beats=[{"id": b["id"], "chapter": b["chapter"], "narration": b["narration"]}
-                                   for b in script["beats"]],
-                            dossier=compact_dossier(dossier))
-        except llm.ProviderError as e:
-            crit = {"issues": [], "overall": f"critic unavailable: {e}"}
+        # whole-script critique: everything once, then only what changed (and its neighbours)
+        if critic_saw is None:
+            focus = None
+        else:
+            focus = _near(script, {b["id"] for b in script["beats"] if b["narration"] not in critic_saw})
+        if focus is not None and not focus:
+            crit = {"issues": [], "overall": "no beat changed since the last review"}
+        else:
+            if focus is not None:
+                log(f"factcheck: critic reviews {len(focus)} changed or adjacent beats")
+            try:
+                crit = llm.json("critic", CRITIC_SCHEMA, effort="high", topic=topic,
+                                beats=[{"id": b["id"], "chapter": b["chapter"], "narration": b["narration"]}
+                                       for b in script["beats"]],
+                                focus=("all beats" if focus is None else
+                                       ", ".join(b["id"] for b in script["beats"] if b["id"] in focus)),
+                                dossier=compact_dossier(dossier))
+            except llm.ProviderError as e:
+                crit = {"issues": [], "overall": f"critic unavailable: {e}"}
+            if focus is not None:
+                crit["issues"] = [i for i in crit.get("issues", []) if i.get("beat_id") in focus]
+            critic_saw = {b["narration"] for b in script["beats"]}
         for i in crit.get("issues", []):
             if i["severity"] in ("blocking", "should_fix"):
                 problems.setdefault(i["beat_id"], []).append(f"CRITIC ({i['severity']}): {i['problem']} -> {i['suggestion']}")
-        blocking = {k: v for k, v in problems.items()
-                    if any(p.startswith(("NUMBER", "UNSUPPORTED", "CONTRADICTED", "CORRECTION", "UNCORROBORATED",
-                                         "CRITIC (blocking)")) for p in v)}
+        blocking = {k: v for k, v in problems.items() if any(p.startswith(BLOCKING) for p in v)}
+        checked = {_sig(b): claims.get(b["id"], []) for b in script["beats"]}
         report["rounds"].append({"round": rnd, "claims": claims, "problems": problems, "critic": crit,
                                  "blocking_beats": sorted(blocking)})
         log(f"factcheck: round {rnd}: {len(problems)} beats with issues, {len(blocking)} blocking")
@@ -281,12 +332,17 @@ def run(script: dict, dossier: dict, topic: str, run_dir=None, *, prior: dict | 
             # the last round only checks: an unchecked edit must never reach production
             report["passed"] = not blocking
             break
-        script = _edit(script, problems, dossier)
+        script = _edit(script, problems, dossier, strict=rnd + 1 >= STRICT_FROM_ROUND)
     report["passed"] = bool(report.get("passed"))
     return script, report
 
 
-def _edit(script: dict, problems: dict, dossier: dict) -> dict:
+def _edit(script: dict, problems: dict, dossier: dict, strict: bool = False) -> dict:
+    """Rewrite the beats with problems. `strict` (later rounds): blocking problems only, and no
+    room to grow beyond an attribution, so a fix cannot bring new claims to check."""
+    if strict:
+        problems = {k: [p for p in v if p.startswith(BLOCKING)] for k, v in problems.items()}
+        problems = {k: v for k, v in problems.items() if v}
     ids = set(problems)
     facts = {f["id"]: f for f in dossier["facts"]}
     srcs = {s["id"]: s for s in dossier["sources"]}
@@ -301,13 +357,20 @@ def _edit(script: dict, problems: dict, dossier: dict) -> dict:
                   [x["narration"] for x in script["beats"][k + 1:k + 2]]
             n = len(b["narration"].split())
             todo.append({"id": b["id"], "chapter": b["chapter"], "narration": b["narration"],
-                         "max_words": max(int(n * 1.2), n + 8),
+                         "max_words": n + 6 if strict else max(int(n * 1.2), n + 8),
                          "fact_ids": b["fact_ids"], "visual_intent": b.get("visual_intent", ""),
                          "problems": problems[b["id"]], "neighbours": ctx,
                          "cited_facts": [{"id": i, "claim": facts[i]["claim"], "quote": facts[i].get("quote", ""),
                                           "publishers": pubs(facts[i])}
                                          for i in b["fact_ids"] if i in facts]})
+    if not todo:
+        return script
     res = llm.json("editor", SCRIPT_SCHEMA, effort="high", beats=todo,
+                   mode=("STRICT: this is a late round. Fix only the listed problems, in the smallest way: cut "
+                         "the claim, soften it, or attribute it. Do not add any new sentence, fact or detail, "
+                         "and do not split the beat." if strict else
+                         "Fix every listed problem; should_fix notes may be applied where they make the beat "
+                         "clearer without new claims."),
                    facts=[{"id": f["id"], "claim": f["claim"], "n_sources": f.get("independent_sources", 1),
                            "publishers": pubs(f)} for f in dossier["facts"]])
     fixed = {b["id"]: b for b in res.get("beats", [])}

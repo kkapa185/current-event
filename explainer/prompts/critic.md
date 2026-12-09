@@ -12,8 +12,14 @@ Flag, per beat:
 Do not flag things that are fine. Do not ask for facts that are not in the dossier; suggest
 hedging or cutting instead.
 
+Review the beats listed under "Review" (the rest of the script is there for context: those beats
+were already reviewed and approved). Flag a problem in a listed beat even if its cause is an
+earlier beat. Fixes must keep the video's length: prefer cutting or hedging to adding.
+
 === USER ===
 Topic: {{topic}}
+
+Review: {{focus}}
 
 Script:
 {{beats}}

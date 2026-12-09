@@ -277,3 +277,47 @@ def test_layout_problems_detects_overlap_and_offscreen():
     line2 = (100, 130, 300, 170, 1.0, "content", "HELLO", "sans", 1)   # same block: not an overlap
     kinds = [x["kind"] for x in problems([a, b, c, line2], 1920, 1080, 1.0)]
     assert kinds.count("overlap") == 1 and kinds.count("offscreen") == 1
+
+
+def test_factcheck_narrows_down_after_the_first_round(monkeypatch):
+    from explainer import config, llm
+    from explainer.script import factcheck
+    dossier = {"facts": [{"id": "F1", "claim": "x", "source_ids": ["S1"], "kind": "context"}],
+               "sources": [{"id": "S1", "domain": "a.org", "publisher": "A"}],
+               "datasets": [], "quotes": [], "timeline": [], "views": [], "events": []}
+    script = {"beats": [{"id": f"b{i:03d}", "chapter": 1, "narration": f"Sentence number {i}.",
+                         "fact_ids": ["F1"]} for i in range(1, 9)]}
+    calls = []
+
+    def fake(name, schema, **v):
+        calls.append((name, v))
+        if name == "claims":
+            return {"beats": [{"beat_id": b["beat_id"], "claims": []} for b in v["beats"]]}
+        if name == "critic":
+            n = sum(1 for c in calls if c[0] == "critic")
+            if n == 1:   # first review: one blocking and one should_fix problem
+                return {"issues": [{"beat_id": "b002", "severity": "blocking", "problem": "p", "suggestion": "s"},
+                                   {"beat_id": "b003", "severity": "should_fix", "problem": "p", "suggestion": "s"}],
+                        "overall": ""}
+            # later reviews complain about an untouched beat: outside the focus, so ignored
+            return {"issues": [{"beat_id": "b007", "severity": "blocking", "problem": "p", "suggestion": "s"}],
+                    "overall": ""}
+        if name == "editor":
+            return {"beats": [{"id": b["id"], "chapter": 1, "narration": b["narration"] + " Fixed.",
+                               "fact_ids": b["fact_ids"]} for b in v["beats"]]}
+        raise AssertionError(name)
+
+    monkeypatch.setattr(llm, "json", fake)
+    monkeypatch.setattr(config, "FACTCHECK_MAX_ROUNDS", 4)
+    out, report = factcheck.run(script, dossier, "t")
+    assert report["passed"] and len(report["rounds"]) == 2
+    claims_calls = [c[1] for c in calls if c[0] == "claims"]
+    assert len(claims_calls[0]["beats"]) == 8 and len(claims_calls[1]["beats"]) == 2   # only edited beats
+    critic_calls = [c[1] for c in calls if c[0] == "critic"]
+    assert critic_calls[0]["focus"] == "all beats"
+    assert critic_calls[1]["focus"] == "b001, b002, b003, b004"            # edited + neighbours
+    # a strict late round passes only blocking problems to the editor
+    calls.clear()
+    factcheck._edit(out, {"b001": ["CRITIC (should_fix): p -> s"], "b002": ["UNSUPPORTED: x"]}, dossier, strict=True)
+    ed = [c[1] for c in calls if c[0] == "editor"][0]
+    assert [b["id"] for b in ed["beats"]] == ["b002"] and ed["mode"].startswith("STRICT")
